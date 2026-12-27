@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ArtCraft Launcher</title>
+  <link rel="icon" href="/craft-launcher-resources/brand/artcraft-mark.svg" />
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #121316; }
+    #launcher_canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    #launcher_loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      color: rgba(242, 241, 238, 0.6); font: 500 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+      letter-spacing: 0.15em; text-transform: uppercase; pointer-events: none; }
+  </style>
+  <script>
+    // Intercepte également tout lien de téléchargement GitHub Releases pour ouvrir l'outil localement
+    (function () {
+      const origOpen = window.open.bind(window);
+      window.open = function (url, target, features) {
+        if (typeof url === 'string') {
+          const m = url.match(/github\.com\/[^/]+\/([^/]+)\/releases\//i);
+          if (m && m[1]) {
+            const appId = m[1].toLowerCase();
+            window.parent.postMessage({ type: 'CRAFT_OPEN_APP', app: appId }, '*');
+            return window;
+          }
+        }
+        return origOpen(url, target, features);
+      };
+    })();
+  </script>
+  <script type="module">
+    import init, * as bindings from './artcraft-launcher-web.js';
+    const wasm = await init({ module_or_path: './artcraft-launcher-web_bg.wasm' });
+    window.wasmBindings = bindings;
+    dispatchEvent(new CustomEvent("TrunkApplicationStarted", { detail: { wasm } }));
+  </script>
+</head>
+<body>
+  <canvas id="launcher_canvas"></canvas>
+  <div id="launcher_loading">Chargement d’ArtCraft Launcher&hellip;</div>
+</body>
+</html>

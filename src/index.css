@@ -1,0 +1,88 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    background-color: #0d0e11;
+    color: #f2f3f5;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #0d0e11;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #2b3039;
+    border-radius: 2px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #404957;
+  }
+}
+
+@layer components {
+  .ac-btn {
+    background-color: #181b22;
+    border: 1px solid #333947;
+    color: #f2f3f5;
+    border-radius: 2px;
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+
+  .ac-btn:hover:not(:disabled) {
+    background-color: #222733;
+    border-color: #525d70;
+  }
+
+  .ac-btn-primary {
+    background-color: #5468ff;
+    border: 1px solid #6c7dff;
+    color: #ffffff;
+    border-radius: 2px;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+
+  .ac-btn-primary:hover:not(:disabled) {
+    background-color: #6375ff;
+  }
+
+  .ac-card {
+    background-color: #14161b;
+    border: 1px solid #2b3039;
+    border-radius: 2px;
+    transition: border-color 120ms ease, background-color 120ms ease;
+  }
+
+  .ac-card:hover {
+    border-color: #3a4252;
+  }
+
+  .ac-input {
+    background-color: #161920;
+    border: 1px solid #303641;
+    color: #f2f3f5;
+    border-radius: 2px;
+    transition: border-color 120ms ease;
+  }
+
+  .ac-input::placeholder {
+    color: #7d8390;
+  }
+
+  .ac-input:focus {
+    outline: none;
+    border-color: #8ea2ff;
+  }
+}
