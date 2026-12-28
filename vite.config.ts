@@ -1,5 +1,7 @@
-import { defineConfig, Plugin } from 'vite';
+import { defineConfig, loadEnv, Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { mediaAndCvServerPlugin } from './server/mediaApiPlugin';
+import { logPipeline } from './server/pipelineLogger';
 // @ts-expect-error node builtins available in Vite config runtime
 import fs from 'node:fs';
 // @ts-expect-error node builtins available in Vite config runtime
@@ -146,10 +148,158 @@ function craftSuiteServerPlugin(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [craftSuiteServerPlugin(), react()],
-  server: {
-    port: 5173,
-    host: true,
-  },
+/**
+ * Proxy serveur local `/api/kie/*` -> `https://api.kie.ai/*`
+ * - Injecte `Authorization: Bearer <KIE_API_KEY>` côté serveur (clé jamais exposée dans le bundle client)
+ * - Évite tout problème CORS dans le navigateur
+ * - Expose `/api/kie/health` pour vérifier l'état de la configuration
+ */
+function kieApiProxyPlugin(kieApiKey: string): Plugin {
+  const KIE_ORIGIN = 'https://api.kie.ai';
+
+  const createMiddleware = () => {
+    return async (
+      req: {
+        url?: string;
+        method?: string;
+        headers?: Record<string, string | string[] | undefined>;
+        [Symbol.asyncIterator]?: () => AsyncIterator<Uint8Array>;
+      },
+      res: {
+        setHeader: (k: string, v: string) => void;
+        statusCode: number;
+        end: (b?: unknown) => void;
+      },
+      next: () => void
+    ) => {
+      if (!req.url || !req.url.startsWith('/api/kie/')) {
+        return next();
+      }
+
+      if (req.url === '/api/kie/health') {
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(
+          JSON.stringify({
+            ok: true,
+            configured: Boolean(kieApiKey),
+            provider: 'kie.ai',
+            models: {
+              chat: 'gpt-6-3-astra',
+              image: 'nano-banana-3',
+            },
+          })
+        );
+        return;
+      }
+
+      if (!kieApiKey) {
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(
+          JSON.stringify({
+            error: 'KIE_API_KEY manquante dans .env.local',
+          })
+        );
+        return;
+      }
+
+      const upstreamPath = req.url.replace(/^\/api\/kie/, '');
+      const upstreamUrl = `${KIE_ORIGIN}${upstreamPath}`;
+      const method = (req.method || 'GET').toUpperCase();
+
+      try {
+        let bodyBuffer: Uint8Array | undefined;
+        if (method !== 'GET' && method !== 'HEAD' && req[Symbol.asyncIterator]) {
+          const chunks: Uint8Array[] = [];
+          for await (const chunk of req as AsyncIterable<Uint8Array>) {
+            chunks.push(typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk);
+          }
+          const totalLen = chunks.reduce((acc, c) => acc + c.byteLength, 0);
+          bodyBuffer = new Uint8Array(totalLen);
+          let offset = 0;
+          for (const c of chunks) {
+            bodyBuffer.set(c, offset);
+            offset += c.byteLength;
+          }
+        }
+
+        const headers: Record<string, string> = {
+          Authorization: `Bearer ${kieApiKey}`,
+          Accept: String(req.headers?.accept || 'application/json'),
+        };
+        if (req.headers?.['content-type']) {
+          headers['Content-Type'] = String(req.headers['content-type']);
+        } else if (bodyBuffer && bodyBuffer.byteLength > 0) {
+          headers['Content-Type'] = 'application/json';
+        }
+
+        const t0 = Date.now();
+        if (!upstreamPath.includes('recordInfo')) {
+          logPipeline('KIE', 'info', `${method} ${upstreamPath} envoyé...`);
+        }
+
+        const upstreamResp = await fetch(upstreamUrl, {
+          method,
+          headers,
+          body: bodyBuffer && bodyBuffer.byteLength > 0 ? (bodyBuffer as unknown as BodyInit) : undefined,
+        });
+
+        const contentType = upstreamResp.headers.get('content-type') || 'application/json; charset=utf-8';
+        const respArrayBuffer = await upstreamResp.arrayBuffer();
+        const dt = ((Date.now() - t0) / 1000).toFixed(1);
+
+        if (upstreamResp.ok) {
+          if (!upstreamPath.includes('recordInfo')) {
+            logPipeline('KIE', 'ok', `${upstreamPath} -> HTTP ${upstreamResp.status} (${dt}s)`);
+          }
+        } else {
+          const errSnippet = new TextDecoder().decode(respArrayBuffer).slice(0, 140);
+          logPipeline('KIE', 'error', `${upstreamPath} -> HTTP ${upstreamResp.status}: ${errSnippet}`);
+        }
+
+        res.statusCode = upstreamResp.status;
+        res.setHeader('Content-Type', contentType);
+        res.end(new Uint8Array(respArrayBuffer));
+      } catch (err) {
+        res.statusCode = 502;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(
+          JSON.stringify({
+            error: 'Erreur proxy Kie.ai',
+            details: err instanceof Error ? err.message : String(err),
+          })
+        );
+      }
+    };
+  };
+
+  return {
+    name: 'kie-ai-proxy',
+    configureServer(server) {
+      server.middlewares.use(createMiddleware());
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(createMiddleware());
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => {
+  // @ts-expect-error process.cwd() available in Vite config runtime
+  const env = loadEnv(mode, process.cwd(), '');
+  const kieApiKey = env.KIE_API_KEY || '';
+
+  return {
+    plugins: [
+      kieApiProxyPlugin(kieApiKey),
+      mediaAndCvServerPlugin(kieApiKey),
+      craftSuiteServerPlugin(),
+      react(),
+    ],
+    server: {
+      port: 5173,
+      host: true,
+    },
+  };
 });

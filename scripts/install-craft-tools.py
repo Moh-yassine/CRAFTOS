@@ -11,12 +11,19 @@ import json
 import os
 import platform
 import shutil
+import ssl
 import subprocess
 import tarfile
 import tempfile
 import tomllib
 import urllib.request
 import zipfile
+
+try:
+    import certifi
+    SSL_CONTEXT = ssl.create_default_context(cafile=certifi.where())
+except ImportError:
+    SSL_CONTEXT = ssl.create_default_context()
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CATALOG_PATH = os.path.join(ROOT_DIR, "public", "craft-launcher-resources", "launcher-catalog.toml")
@@ -35,9 +42,13 @@ IS_MAC = platform.system() == "Darwin"
 with open(CATALOG_PATH, "rb") as f:
     catalog = tomllib.load(f)
 
+VIDEO_TOOL_IDS = {"filmcraft", "effectcraft", "anicraft", "soundcraft"}
+
 tasks = []
 for app in catalog.get("apps", []):
     aid = app["id"]
+    if aid not in VIDEO_TOOL_IDS:
+        continue
     name = app["name"]
     mac_bundle = app.get("mac_bundle_name") or name
     rel = app.get("releases") or {}
@@ -81,7 +92,7 @@ def download_file(url: str, dest: str, expected_sha: str) -> None:
     if os.path.exists(dest) and expected_sha and sha256_file(dest) == expected_sha:
         return
     req = urllib.request.Request(url, headers={"User-Agent": "CraftOS-Studio/1.0"})
-    with urllib.request.urlopen(req, timeout=180) as resp, open(dest + ".part", "wb") as out:
+    with urllib.request.urlopen(req, timeout=180, context=SSL_CONTEXT) as resp, open(dest + ".part", "wb") as out:
         shutil.copyfileobj(resp, out, length=1024 * 256)
     if expected_sha and sha256_file(dest + ".part") != expected_sha:
         os.remove(dest + ".part")

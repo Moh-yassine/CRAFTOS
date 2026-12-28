@@ -1,435 +1,213 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Download,
-  FolderClock,
-  Grid,
+  Columns2,
+  Crosshair,
+  Eye,
   Monitor,
+  Move,
   Pause,
   Play,
-  RotateCcw,
+  SkipBack,
+  SkipForward,
   Smartphone,
   Upload,
+  UserCheck,
 } from 'lucide-react';
+import {
+  evaluateLayerTransformAtTime,
+  WebGL2StudioCompositor,
+} from '../services/webglCompositor';
 import { useEditorStore } from '../store/useEditorStore';
-import { TimelineVfxClip } from '../types/editor';
 
-function renderRealTimeVfxOverlays(
-  ctx: CanvasRenderingContext2D,
-  canvas: HTMLCanvasElement,
-  activeClips: TimelineVfxClip[],
-  t: number,
-  vignetteStrength: number,
-  tintColor?: string
-) {
-  const w = canvas.width;
-  const h = canvas.height;
-
-  if (tintColor) {
-    ctx.fillStyle = tintColor;
-    ctx.fillRect(0, 0, w, h);
-  }
-
-  for (const clip of activeClips) {
-    const progress = Math.max(
-      0,
-      Math.min(1, (t - clip.startTime) / Math.max(0.05, clip.duration))
-    );
-    const envelope = Math.sin(progress * Math.PI);
-    const power = clip.intensity;
-
-    switch (clip.engine) {
-      case 'rgb_glitch': {
-        for (let i = 0; i < 7; i++) {
-          const sy = Math.floor(
-            (Math.sin(t * 43 + i * 11) * 0.5 + 0.5) * (h - 32)
-          );
-          const sh = Math.floor(8 + (i % 3) * 14);
-          const dx = Math.sin(t * 60 + i * 7) * 26 * power;
-          ctx.drawImage(canvas, 0, sy, w, sh, dx, sy, w, sh);
-        }
-        ctx.save();
-        ctx.globalCompositeOperation = 'screen';
-        ctx.fillStyle = `rgba(84, 104, 255, ${0.16 * power})`;
-        ctx.fillRect(Math.sin(t * 50) * 10, 0, w, h);
-        ctx.fillStyle = `rgba(255, 0, 90, ${0.14 * power})`;
-        ctx.fillRect(-Math.sin(t * 50) * 10, 0, w, h);
-        ctx.restore();
-        break;
-      }
-
-      case 'strobe_flash': {
-        const flashAlpha = Math.pow(1 - progress, 1.8) * 0.85 * power;
-        ctx.save();
-        ctx.globalCompositeOperation = 'screen';
-        ctx.fillStyle = `rgba(255, 255, 255, ${flashAlpha})`;
-        ctx.fillRect(0, 0, w, h);
-        ctx.restore();
-        break;
-      }
-
-      case 'film_burn': {
-        ctx.save();
-        ctx.globalCompositeOperation = 'screen';
-        const bx = w * (0.15 + progress * 0.7);
-        const by = h * (0.3 + Math.sin(progress * Math.PI) * 0.3);
-        const burnGrad = ctx.createRadialGradient(
-          bx,
-          by,
-          10,
-          bx,
-          by,
-          Math.max(w, h) * 0.65
-        );
-        burnGrad.addColorStop(
-          0,
-          `rgba(255, 220, 130, ${0.85 * envelope * power})`
-        );
-        burnGrad.addColorStop(
-          0.45,
-          `rgba(255, 90, 0, ${0.65 * envelope * power})`
-        );
-        burnGrad.addColorStop(1, 'rgba(255, 30, 0, 0)');
-        ctx.fillStyle = burnGrad;
-        ctx.fillRect(0, 0, w, h);
-        ctx.restore();
-        break;
-      }
-
-      case 'vhs_tape': {
-        ctx.save();
-        ctx.fillStyle = `rgba(0, 0, 0, ${0.24 * power})`;
-        for (let y = 0; y < h; y += 4) {
-          ctx.fillRect(0, y, w, 1.5);
-        }
-        const trackY = (t * 160) % h;
-        ctx.fillStyle = `rgba(255, 255, 255, ${0.18 * power})`;
-        ctx.fillRect(0, trackY, w, 10);
-        ctx.restore();
-        break;
-      }
-
-      case 'film_grain': {
-        ctx.save();
-        for (let i = 0; i < 150; i++) {
-          const gx = (Math.sin(i * 91.7 + t * 97) * 0.5 + 0.5) * w;
-          const gy = (Math.cos(i * 57.3 + t * 83) * 0.5 + 0.5) * h;
-          ctx.fillStyle =
-            i % 2 === 0
-              ? `rgba(255,255,255,${0.12 * power})`
-              : `rgba(0,0,0,${0.16 * power})`;
-          ctx.fillRect(gx, gy, 2, 2);
-        }
-        ctx.restore();
-        break;
-      }
-
-      case 'neon_halide': {
-        ctx.save();
-        ctx.globalCompositeOperation = 'screen';
-        const aura = ctx.createRadialGradient(
-          w * 0.5,
-          h * 0.5,
-          w * 0.1,
-          w * 0.5,
-          h * 0.5,
-          w * 0.58
-        );
-        aura.addColorStop(0, 'rgba(84, 104, 255, 0)');
-        aura.addColorStop(0.7, `rgba(84, 104, 255, ${0.2 * power})`);
-        aura.addColorStop(1, `rgba(0, 240, 255, ${0.32 * power})`);
-        ctx.fillStyle = aura;
-        ctx.fillRect(0, 0, w, h);
-        ctx.restore();
-        break;
-      }
-
-      case 'thermal_infra': {
-        ctx.save();
-        ctx.globalCompositeOperation = 'difference';
-        ctx.fillStyle = `rgba(255, 50, 160, ${0.58 * power * envelope})`;
-        ctx.fillRect(0, 0, w, h);
-        ctx.restore();
-        break;
-      }
-
-      case 'motion_shutter': {
-        ctx.save();
-        ctx.globalAlpha = 0.28 * power;
-        ctx.drawImage(canvas, -14, -6, w + 28, h + 12);
-        ctx.restore();
-        break;
-      }
-
-      case 'nano_bana_vfx': {
-        ctx.save();
-        ctx.globalCompositeOperation = 'screen';
-        if (clip.nanoStyle === 'fire_embers') {
-          const glow = ctx.createLinearGradient(0, h, 0, h * 0.35);
-          glow.addColorStop(0, `rgba(255, 85, 0, ${0.55 * power})`);
-          glow.addColorStop(1, 'rgba(255, 85, 0, 0)');
-          ctx.fillStyle = glow;
-          ctx.fillRect(0, 0, w, h);
-
-          for (let i = 0; i < 26; i++) {
-            const ex = (Math.sin(i * 14.2 + t * 1.8) * 0.5 + 0.5) * w;
-            const ey = h - ((t * 190 + i * 28) % h);
-            ctx.fillStyle = i % 2 === 0 ? '#FFAA00' : '#FF4400';
-            ctx.beginPath();
-            ctx.arc(ex, ey, 2 + (i % 4), 0, Math.PI * 2);
-            ctx.fill();
-          }
-        } else if (clip.nanoStyle === 'liquid_chrome') {
-          for (let r = 0; r < 4; r++) {
-            ctx.strokeStyle = `rgba(226, 232, 240, ${0.42 * power})`;
-            ctx.lineWidth = 3;
-            ctx.beginPath();
-            ctx.ellipse(
-              w * 0.5,
-              h * 0.5,
-              w * (0.14 + r * 0.08 + Math.sin(t * 4 + r) * 0.02),
-              h * (0.1 + r * 0.07 + Math.cos(t * 3 + r) * 0.02),
-              t * 0.8 + r,
-              0,
-              Math.PI * 2
-            );
-            ctx.stroke();
-          }
-        } else if (clip.nanoStyle === 'neon_smoke') {
-          for (let s = 0; s < 5; s++) {
-            const sx = w * (0.2 + s * 0.15) + Math.sin(t * 2 + s) * 35;
-            const sy = h * 0.55 + Math.cos(t * 1.7 + s) * 40;
-            const smoke = ctx.createRadialGradient(sx, sy, 5, sx, sy, w * 0.22);
-            smoke.addColorStop(0, `rgba(84, 104, 255, ${0.34 * power})`);
-            smoke.addColorStop(1, 'rgba(84, 104, 255, 0)');
-            ctx.fillStyle = smoke;
-            ctx.fillRect(0, 0, w, h);
-          }
-        } else {
-          ctx.strokeStyle = '#8EA2FF';
-          ctx.shadowColor = '#5468FF';
-          ctx.shadowBlur = 16;
-          ctx.lineWidth = 2.5;
-          for (let arc = 0; arc < 4; arc++) {
-            ctx.beginPath();
-            let lx = w * (0.22 + arc * 0.18);
-            let ly = h * 0.18;
-            ctx.moveTo(lx, ly);
-            for (let seg = 1; seg <= 6; seg++) {
-              lx += Math.sin(t * 32 + arc * 9 + seg * 5) * 28;
-              ly += (h * 0.64) / 6;
-              ctx.lineTo(lx, ly);
-            }
-            ctx.stroke();
-          }
-        }
-        ctx.restore();
-        break;
-      }
-    }
-  }
-
-  if (vignetteStrength > 0.05) {
-    const vig = ctx.createRadialGradient(
-      w * 0.5,
-      h * 0.5,
-      Math.min(w, h) * 0.32,
-      w * 0.5,
-      h * 0.5,
-      Math.max(w, h) * 0.72
-    );
-    vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, `rgba(0,0,0,${Math.min(0.85, vignetteStrength)})`);
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, w, h);
-  }
+function formatSmpte(timeSec: number, fps: number): string {
+  const safe = Math.max(0, timeSec);
+  const mins = Math.floor(safe / 60);
+  const secs = Math.floor(safe % 60);
+  const frame = Math.floor((safe - Math.floor(safe)) * fps);
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}:${String(frame).padStart(2, '0')}`;
 }
 
 export const VideoMonitor: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const viewportBoxRef = useRef<HTMLDivElement>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
+  const matteVideoElRef = useRef<HTMLVideoElement | null>(null);
+  const compositorRef = useRef<WebGL2StudioCompositor | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
   const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [dragMode, setDragMode] = useState<
+    null | 'move' | 'scale_rotate' | 'secondary' | 'split_ab'
+  >(null);
 
   const videoSource = useEditorStore((s) => s.videoSource);
-  const advances = useEditorStore((s) => s.advances);
+  const subjectMatte = useEditorStore((s) => s.subjectMatte);
+  const vfxClips = useEditorStore((s) => s.vfxClips);
+  const selectedClipId = useEditorStore((s) => s.selectedClipId);
   const currentTime = useEditorStore((s) => s.currentTime);
   const isPlaying = useEditorStore((s) => s.isPlaying);
-  const beforeAfterOriginal = useEditorStore((s) => s.beforeAfterOriginal);
   const aspectRatio = useEditorStore((s) => s.aspectRatio);
+  const monitorViewMode = useEditorStore((s) => s.monitorViewMode);
+  const splitAbPosition = useEditorStore((s) => s.splitAbPosition);
+  const monitorToolMode = useEditorStore((s) => s.monitorToolMode);
+  const showGizmos = useEditorStore((s) => s.showGizmos);
 
-  const setCurrentTime = useEditorStore((s) => s.setCurrentTime);
+  const stepFrame = useEditorStore((s) => s.stepFrame);
   const togglePlay = useEditorStore((s) => s.togglePlay);
-  const setBeforeAfterOriginal = useEditorStore((s) => s.setBeforeAfterOriginal);
+  const setIsPlaying = useEditorStore((s) => s.setIsPlaying);
   const setAspectRatio = useEditorStore((s) => s.setAspectRatio);
+  const setMonitorViewMode = useEditorStore((s) => s.setMonitorViewMode);
+  const setSplitAbPosition = useEditorStore((s) => s.setSplitAbPosition);
+  const setShowGizmos = useEditorStore((s) => s.setShowGizmos);
   const importUserVideo = useEditorStore((s) => s.importUserVideo);
-  const setExportModalOpen = useEditorStore((s) => s.setExportModalOpen);
-  const setToolLauncherOpen = useEditorStore((s) => s.setToolLauncherOpen);
-  const setAdvancesOpen = useEditorStore((s) => s.setAdvancesOpen);
+  const pushUndoSnapshot = useEditorStore((s) => s.pushUndoSnapshot);
+  const updateLayerTransform = useEditorStore((s) => s.updateLayerTransform);
+  const updateLayerMeta = useEditorStore((s) => s.updateLayerMeta);
+  const trackLayerAtPoint = useEditorStore((s) => s.trackLayerAtPoint);
+  const removeVfxClip = useEditorStore((s) => s.removeVfxClip);
 
-  useEffect(() => {
-    if (videoSource?.url) {
-      const vid = document.createElement('video');
-      vid.src = videoSource.url;
-      vid.crossOrigin = 'anonymous';
-      vid.playsInline = true;
-      vid.loop = true;
-      vid.muted = false;
-      videoElRef.current = vid;
-      if (isPlaying) {
-        vid.play().catch(() => {
-          vid.muted = true;
-          vid.play().catch(() => undefined);
-        });
-      }
-      return () => {
-        vid.pause();
-        videoElRef.current = null;
-      };
-    } else {
-      videoElRef.current = null;
-    }
-  }, [videoSource]);
-
-  useEffect(() => {
-    const vid = videoElRef.current;
-    if (!vid) return;
-    if (isPlaying) {
-      vid.play().catch(() => undefined);
-    } else {
-      vid.pause();
-    }
-  }, [isPlaying]);
-
-  useEffect(() => {
-    const vid = videoElRef.current;
-    if (!vid) return;
-    if (Math.abs(vid.currentTime - currentTime) > 0.35) {
-      vid.currentTime = currentTime;
-    }
-  }, [currentTime]);
-
+  // Keyboard shortcuts (Space, Left/Right frame step, Delete)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
       if (e.code === 'Space') {
         e.preventDefault();
         togglePlay();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        stepFrame(e.shiftKey ? -10 : -1);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        stepFrame(e.shiftKey ? 10 : 1);
+      } else if ((e.key === 'Backspace' || e.key === 'Delete') && selectedClipId) {
+        e.preventDefault();
+        removeVfxClip(selectedClipId);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [togglePlay]);
+  }, [togglePlay, stepFrame, selectedClipId, removeVfxClip]);
 
+  // Initialize WebGL2 Compositor once canvas mounts
   useEffect(() => {
-    let rafId: number;
+    if (!canvasRef.current) return;
+    const comp = new WebGL2StudioCompositor(canvasRef.current);
+    compositorRef.current = comp;
+    return () => {
+      comp.dispose();
+      compositorRef.current = null;
+    };
+  }, [videoSource?.url]);
+
+  // Sync main HTMLVideoElement
+  useEffect(() => {
+    const video = videoElRef.current;
+    if (!video || !videoSource) return;
+    video.src = videoSource.url;
+    video.load();
+  }, [videoSource?.url]);
+
+  // Sync Roto Matte HTMLVideoElement
+  useEffect(() => {
+    const matteVid = matteVideoElRef.current;
+    if (!matteVid) return;
+    if (subjectMatte?.matteUrl) {
+      matteVid.src = subjectMatte.matteUrl;
+      matteVid.load();
+    } else {
+      matteVid.removeAttribute('src');
+    }
+  }, [subjectMatte?.matteUrl]);
+
+  // Play / Pause control
+  useEffect(() => {
+    const video = videoElRef.current;
+    const matteVid = matteVideoElRef.current;
+    if (!video || !videoSource) return;
+
+    if (isPlaying) {
+      video.play().catch(() => setIsPlaying(false));
+      if (matteVid && subjectMatte?.matteUrl) {
+        matteVid.currentTime = video.currentTime;
+        matteVid.play().catch(() => {});
+      }
+    } else {
+      video.pause();
+      matteVid?.pause();
+    }
+  }, [isPlaying, videoSource, subjectMatte?.matteUrl, setIsPlaying]);
+
+  // Scrubbing seek sync when paused
+  useEffect(() => {
+    const video = videoElRef.current;
+    const matteVid = matteVideoElRef.current;
+    if (!video || !videoSource) return;
+    if (!isPlaying && Math.abs(video.currentTime - currentTime) > 0.025) {
+      video.currentTime = currentTime;
+    }
+    if (matteVid && subjectMatte?.matteUrl && Math.abs(matteVid.currentTime - currentTime) > 0.04) {
+      matteVid.currentTime = currentTime;
+    }
+  }, [currentTime, isPlaying, videoSource, subjectMatte?.matteUrl]);
+
+  // 60 FPS WebGL2 Render Loop
+  useEffect(() => {
+    let rafId = 0;
 
     const tick = () => {
-      const state = useEditorStore.getState();
-      const vid = videoElRef.current;
-      let displayTime = state.currentTime;
+      const st = useEditorStore.getState();
+      const video = videoElRef.current;
+      const matteVid = matteVideoElRef.current;
+      const comp = compositorRef.current;
 
-      if (state.videoSource && vid) {
-        if (state.isPlaying) {
-          let speedFactor = 1.0;
-          if (state.speedRampEnabled && !state.beforeAfterOriginal && state.audioTrack) {
-            const nearDrop = state.audioTrack.beats.some(
-              (b) => b.strength === 'drop' && Math.abs(b.time - displayTime) < 0.18
-            );
-            speedFactor = nearDrop ? 1.55 : 0.94;
+      if (video && comp && st.videoSource) {
+        let t = st.currentTime;
+        if (st.isPlaying && !video.paused) {
+          t = video.currentTime;
+          if (Math.abs(t - st.currentTime) > 0.015) {
+            useEditorStore.setState({ currentTime: t });
           }
-          vid.playbackRate = speedFactor;
-          displayTime = vid.currentTime;
-          if (displayTime >= state.videoSource.duration) {
-            vid.currentTime = 0;
-            displayTime = 0;
-          }
-          state.setCurrentTime(displayTime);
-        }
-
-        const canvas = canvasRef.current;
-        if (canvas && vid.readyState >= 2) {
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            const w = canvas.width;
-            const h = canvas.height;
-            ctx.clearRect(0, 0, w, h);
-
-            const activeClips = state.beforeAfterOriginal
-              ? []
-              : state.vfxClips.filter(
-                  (c) =>
-                    displayTime >= c.startTime &&
-                    displayTime <= c.startTime + c.duration
-                );
-
-            ctx.save();
-
-            if (!state.beforeAfterOriginal) {
-              let zoom = 1;
-              let offsetX = 0;
-              let offsetY = 0;
-
-              for (const clip of activeClips) {
-                const p =
-                  (displayTime - clip.startTime) / Math.max(0.05, clip.duration);
-                if (clip.engine === 'punch_zoom') {
-                  zoom += Math.sin(p * Math.PI) * 0.24 * clip.intensity;
-                } else if (clip.engine === 'shake_impact') {
-                  const damp = 1 - p;
-                  offsetX += Math.sin(displayTime * 75) * 16 * clip.intensity * damp;
-                  offsetY += Math.cos(displayTime * 68) * 12 * clip.intensity * damp;
-                  zoom += 0.05 * clip.intensity;
-                } else if (clip.engine === 'whip_pan') {
-                  offsetX += Math.sin(p * Math.PI) * (w * 0.22) * clip.intensity;
-                }
-              }
-
-              if (zoom !== 1 || offsetX !== 0 || offsetY !== 0) {
-                ctx.translate(w * 0.5 + offsetX, h * 0.5 + offsetY);
-                ctx.scale(zoom, zoom);
-                ctx.translate(-w * 0.5, -h * 0.5);
-              }
-
-              const g = state.colorGrade;
-              ctx.filter = `contrast(${g.contrast}) saturate(${g.saturation}) brightness(${g.brightness}) hue-rotate(${g.hueRotate}deg)`;
-            } else {
-              ctx.filter = 'none';
-            }
-
-            const vw = vid.videoWidth || w;
-            const vh = vid.videoHeight || h;
-            const targetRatio = w / h;
-            const sourceRatio = vw / vh;
-
-            let sx = 0;
-            let sy = 0;
-            let sw = vw;
-            let sh = vh;
-
-            if (sourceRatio > targetRatio) {
-              sw = vh * targetRatio;
-              sx = (vw - sw) * 0.5;
-            } else {
-              sh = vw / targetRatio;
-              sy = (vh - sh) * 0.5;
-            }
-            ctx.drawImage(vid, sx, sy, sw, sh, 0, 0, w, h);
-
-            ctx.restore();
-
-            if (!state.beforeAfterOriginal) {
-              renderRealTimeVfxOverlays(
-                ctx,
-                canvas,
-                activeClips,
-                displayTime,
-                state.colorGrade.vignette,
-                state.colorGrade.tintColor
-              );
-            }
+          if (matteVid && st.subjectMatte?.matteUrl && Math.abs(matteVid.currentTime - t) > 0.08) {
+            matteVid.currentTime = t;
           }
         }
+
+        // Dynamic playback speed ramp near drop beats
+        if (st.speedRampEnabled && st.audioTrack) {
+          const nearDrop = st.audioTrack.beats.some(
+            (b) => b.strength === 'drop' && Math.abs(b.time - t) < 0.22
+          );
+          video.playbackRate = nearDrop ? 1.35 : 1.0;
+        } else if (video.playbackRate !== 1.0) {
+          video.playbackRate = 1.0;
+        }
+
+        const activeClips = st.vfxClips.filter(
+          (c) => c.visible !== false && t >= c.startTime && t <= c.startTime + c.duration
+        );
+
+        comp.renderFrame({
+          videoEl: video,
+          matteVideoEl: matteVid,
+          hasMatte: Boolean(st.subjectMatte),
+          matteFeather: st.subjectMatte?.feather ?? 0.35,
+          lightWrapStrength: st.subjectMatte?.lightWrapStrength ?? 0.55,
+          activeClips,
+          currentTime: t,
+          colorGrade: st.colorGrade,
+          speedRampEnabled: st.speedRampEnabled,
+          viewMode: st.monitorViewMode,
+          splitAbPosition: st.splitAbPosition,
+        });
       }
 
       rafId = requestAnimationFrame(tick);
@@ -439,148 +217,265 @@ export const VideoMonitor: React.FC = () => {
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDraggingFile(false);
-    const file = e.dataTransfer.files?.[0];
-    if (
-      file &&
-      (file.type.startsWith('video/') || /\.(mp4|mov|webm)$/i.test(file.name))
-    ) {
-      importUserVideo(file);
+  const canvasWidth = aspectRatio === '9:16' ? 720 : 1280;
+  const canvasHeight = aspectRatio === '9:16' ? 1280 : 720;
+  const fps = videoSource?.fps || 30;
+
+  const selectedClip = vfxClips.find((c) => c.id === selectedClipId) || null;
+  const isSelectedClipActiveNow = Boolean(
+    selectedClip &&
+      selectedClip.visible !== false &&
+      currentTime >= selectedClip.startTime &&
+      currentTime <= selectedClip.startTime + selectedClip.duration
+  );
+  const selectedState = selectedClip
+    ? evaluateLayerTransformAtTime(selectedClip, currentTime)
+    : null;
+
+  const clientToNormalized = (clientX: number, clientY: number): { x: number; y: number } => {
+    const rect = viewportBoxRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return { x: 0.5, y: 0.5 };
+    return {
+      x: Math.max(0.01, Math.min(0.99, (clientX - rect.left) / rect.width)),
+      y: Math.max(0.01, Math.min(0.99, (clientY - rect.top) / rect.height)),
+    };
+  };
+
+  const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!videoSource) return;
+    const pt = clientToNormalized(e.clientX, e.clientY);
+
+    // 1. Optical Tracking Target Picker Mode
+    if (monitorToolMode === 'pick_track' && selectedClip) {
+      e.preventDefault();
+      e.stopPropagation();
+      void trackLayerAtPoint(
+        selectedClip.id,
+        pt.x,
+        pt.y,
+        `Point (${Math.round(pt.x * 100)}%, ${Math.round(pt.y * 100)}%)`,
+        currentTime
+      );
+      return;
+    }
+
+    // 2. Split A/B wipe drag
+    if (monitorViewMode === 'split_ab' && Math.abs(pt.x - splitAbPosition) < 0.04) {
+      setDragMode('split_ab');
+      e.currentTarget.setPointerCapture(e.pointerId);
     }
   };
 
-  const canvasWidth = aspectRatio === '16:9' ? 896 : 405;
-  const canvasHeight = aspectRatio === '16:9' ? 504 : 720;
+  const handleViewportPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragMode) return;
+    const pt = clientToNormalized(e.clientX, e.clientY);
+
+    if (dragMode === 'split_ab') {
+      setSplitAbPosition(pt.x);
+      return;
+    }
+
+    if (!selectedClip || !selectedState) return;
+
+    if (dragMode === 'move') {
+      updateLayerTransform(selectedClip.id, { x: pt.x, y: pt.y }, false);
+    } else if (dragMode === 'secondary') {
+      updateLayerMeta(selectedClip.id, { secondaryAnchor: { x: pt.x, y: pt.y } });
+    } else if (dragMode === 'scale_rotate') {
+      const dx = pt.x - selectedState.x;
+      const dy = pt.y - selectedState.y;
+      const dist = Math.hypot(dx, dy);
+      const nextScale = Math.max(0.2, Math.min(3.2, Number((dist / 0.14).toFixed(3))));
+      const angleDeg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI + 45);
+      updateLayerTransform(
+        selectedClip.id,
+        { scale: nextScale, rotation: angleDeg },
+        false
+      );
+    }
+  };
+
+  const handleViewportPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragMode) {
+      setDragMode(null);
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore
+      }
+    }
+  };
 
   return (
-    <div
-      onDragOver={(e) => {
-        if (e.dataTransfer.types.includes('Files')) {
-          e.preventDefault();
-          setIsDraggingFile(true);
-        }
-      }}
-      onDragLeave={() => setIsDraggingFile(false)}
-      onDrop={handleDrop}
-      className="flex-1 flex flex-col min-h-0 bg-ac-bg relative select-none"
-    >
-      {/* Sous-barre d'outils de la page Montage (style ArtCraft) */}
-      <div className="h-10 px-4 bg-ac-topbar/70 border-b border-ac-line flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="text-xs text-ac-muted truncate max-w-[200px]">
-            {videoSource ? videoSource.name : 'Aucun média sur cette page'}
-          </span>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="h-6 px-2 ac-btn text-[11px]"
-          >
-            {videoSource ? 'Remplacer' : 'Importer MP4/MOV'}
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="video/mp4,video/quicktime,video/webm,.mp4,.mov"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) importUserVideo(f);
-              e.target.value = '';
-            }}
-            className="hidden"
-          />
+    <section className="flex-1 min-h-0 bg-[#0D0E10] flex flex-col select-none">
+      {/* Barre d'instruments du Moniteur */}
+      <div className="h-9 px-3.5 bg-ac-topbar border-b border-ac-line flex items-center justify-between text-xs shrink-0">
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5 font-mono text-[11px]">
+            <span className="text-ac-ink font-medium">
+              {formatSmpte(currentTime, fps)}
+            </span>
+            <span className="text-ac-faint">/</span>
+            <span className="text-ac-muted">
+              {formatSmpte(videoSource?.duration ?? 0, fps)}
+            </span>
+            {videoSource && (
+              <span className="ml-1 px-1.5 py-0.2 bg-ac-sunken border border-ac-line rounded-[2px] text-[10px] text-ac-faint">
+                F{String(Math.floor(currentTime * fps)).padStart(4, '0')}
+              </span>
+            )}
+          </div>
         </div>
 
-        {/* Segments joints Original / Stylisé */}
-        <div className="flex items-center border border-ac-line-nav bg-ac-sunken rounded-[2px] h-7">
-          <button
-            type="button"
-            disabled={!videoSource}
-            onClick={() => setBeforeAfterOriginal(true)}
-            className={`relative h-full px-3 text-[11px] border-r border-ac-line-nav transition disabled:opacity-40 ${
-              beforeAfterOriginal
-                ? 'bg-ac-selected text-ac-ink font-medium'
-                : 'text-ac-muted hover:text-ac-ink'
-            }`}
-          >
-            Original
-            {beforeAfterOriginal && videoSource && (
-              <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-ac-accent" />
-            )}
-          </button>
-          <button
-            type="button"
-            disabled={!videoSource}
-            onClick={() => setBeforeAfterOriginal(false)}
-            className={`relative h-full px-3 text-[11px] transition disabled:opacity-40 ${
-              !beforeAfterOriginal
-                ? 'bg-ac-selected text-ac-ink font-medium'
-                : 'text-ac-muted hover:text-ac-ink'
-            }`}
-          >
-            Stylisé
-            {!beforeAfterOriginal && videoSource && (
-              <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-ac-accent" />
-            )}
-          </button>
-        </div>
-
-        {/* Format 16:9 / 9:16 + Exporter */}
+        {/* Modes de vue : Composite / Split Avant-Après / Alpha Roto + Gizmos */}
         <div className="flex items-center gap-2">
-          <div className="flex items-center border border-ac-line-nav bg-ac-sunken rounded-[2px] h-7">
+          <div className="flex items-center border border-ac-line-nav bg-ac-sunken rounded-[2px] h-6">
             <button
               type="button"
-              onClick={() => setAspectRatio('16:9')}
-              className={`relative h-full flex items-center gap-1 px-2.5 text-[11px] border-r border-ac-line-nav transition ${
-                aspectRatio === '16:9'
+              onClick={() => setMonitorViewMode('composite')}
+              className={`h-full px-2 text-[11px] border-r border-ac-line-nav transition ${
+                monitorViewMode === 'composite'
                   ? 'bg-ac-selected text-ac-ink font-medium'
                   : 'text-ac-muted hover:text-ac-ink'
               }`}
             >
-              <Monitor className="w-3 h-3" />
-              <span>16:9</span>
-              {aspectRatio === '16:9' && (
-                <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-ac-accent" />
-              )}
+              Composite
             </button>
             <button
               type="button"
-              onClick={() => setAspectRatio('9:16')}
-              className={`relative h-full flex items-center gap-1 px-2.5 text-[11px] transition ${
-                aspectRatio === '9:16'
+              onClick={() =>
+                setMonitorViewMode(monitorViewMode === 'split_ab' ? 'composite' : 'split_ab')
+              }
+              title="Comparer Original vs Composite WebGL2"
+              className={`h-full px-2 text-[11px] flex items-center gap-1 border-r border-ac-line-nav transition ${
+                monitorViewMode === 'split_ab'
                   ? 'bg-ac-selected text-ac-ink font-medium'
                   : 'text-ac-muted hover:text-ac-ink'
               }`}
             >
-              <Smartphone className="w-3 h-3" />
-              <span>9:16</span>
-              {aspectRatio === '9:16' && (
-                <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-ac-accent" />
-              )}
+              <Columns2 className="w-3 h-3" />
+              <span>A/B</span>
+            </button>
+            <button
+              type="button"
+              disabled={!subjectMatte}
+              onClick={() =>
+                setMonitorViewMode(monitorViewMode === 'matte_xray' ? 'composite' : 'matte_xray')
+              }
+              title="Inspecter le masque de rotoscopie"
+              className={`h-full px-2 text-[11px] flex items-center gap-1 disabled:opacity-35 transition ${
+                monitorViewMode === 'matte_xray'
+                  ? 'bg-[#3CC98E]/20 text-[#3CC98E] font-medium'
+                  : 'text-ac-muted hover:text-ac-ink'
+              }`}
+            >
+              <UserCheck className="w-3 h-3" />
+              <span>Matte</span>
             </button>
           </div>
 
           <button
             type="button"
-            disabled={!videoSource}
-            onClick={() => setExportModalOpen(true)}
-            className="h-7 px-3 ac-btn-primary disabled:opacity-40 text-xs font-medium flex items-center gap-1.5"
+            onClick={() => setShowGizmos(!showGizmos)}
+            title="Afficher / Masquer les poignées de manipulation"
+            className={`h-6 px-2 rounded-[2px] border text-[11px] flex items-center gap-1 transition ${
+              showGizmos
+                ? 'bg-ac-selected border-ac-line-strong text-ac-ink'
+                : 'bg-ac-sunken border-ac-line text-ac-faint'
+            }`}
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>Exporter</span>
+            <Eye className="w-3 h-3" />
+            <span>Gizmos</span>
           </button>
+
+          <div className="flex items-center border border-ac-line-nav bg-ac-sunken rounded-[2px] h-6">
+            <button
+              type="button"
+              onClick={() => setAspectRatio('16:9')}
+              title="Format 16:9"
+              className={`h-full px-2 flex items-center gap-1 text-[11px] border-r border-ac-line-nav ${
+                aspectRatio === '16:9' ? 'bg-ac-selected text-ac-ink' : 'text-ac-muted'
+              }`}
+            >
+              <Monitor className="w-3 h-3" />
+              <span>16:9</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAspectRatio('9:16')}
+              title="Format 9:16"
+              className={`h-full px-2 flex items-center gap-1 text-[11px] ${
+                aspectRatio === '9:16' ? 'bg-ac-selected text-ac-ink' : 'text-ac-muted'
+              }`}
+            >
+              <Smartphone className="w-3 h-3" />
+              <span>9:16</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Zone centrale */}
-      <div className="flex-1 flex items-center justify-center p-6 min-h-0 relative">
-        {videoSource ? (
+      {/* Zone Centrale WebGL2 + Gizmos */}
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDraggingFile(true);
+        }}
+        onDragLeave={() => setIsDraggingFile(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsDraggingFile(false);
+          const f = e.dataTransfer.files?.[0];
+          if (f) void importUserVideo(f);
+        }}
+        className="flex-1 min-h-0 flex items-center justify-center p-4 relative overflow-hidden"
+      >
+        <video ref={videoElRef} playsInline preload="auto" className="hidden" onEnded={() => setIsPlaying(false)} />
+        <video ref={matteVideoElRef} playsInline muted preload="auto" className="hidden" />
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="video/mp4,video/quicktime,video/webm,.mp4,.mov"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) void importUserVideo(f);
+            e.target.value = '';
+          }}
+          className="hidden"
+        />
+
+        {!videoSource ? (
           <div
-            className={`relative rounded-[2px] overflow-hidden bg-black border border-ac-line shadow-2xl flex items-center justify-center ${
-              aspectRatio === '16:9'
-                ? 'w-full max-w-[720px] aspect-video max-h-full'
-                : 'h-full max-h-[420px] aspect-[9/16]'
+            onClick={() => fileInputRef.current?.click()}
+            className={`w-full max-w-xl py-14 px-8 rounded-[2px] border border-dashed cursor-pointer flex flex-col items-center text-center gap-3 transition ${
+              isDraggingFile
+                ? 'border-[#5E7CE2] bg-[#5E7CE2]/10'
+                : 'border-ac-line-strong bg-ac-surface/50 hover:border-ac-ink/40'
+            }`}
+          >
+            <div className="w-11 h-11 rounded-[2px] bg-ac-sunken border border-ac-line flex items-center justify-center">
+              <Upload className="w-5 h-5 text-[#5E7CE2]" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-sm font-semibold text-ac-ink">
+                Déposez un rush vidéo (MP4, MOV) pour démarrer la session VFX
+              </h2>
+              <p className="text-xs text-ac-muted max-w-md leading-relaxed">
+                Extraction automatique des plans FFmpeg, compréhension visuelle <strong>gpt-6-3-astra</strong>, suivi optique 60 fps OpenCV et compositing RGBA <strong>Nano Banana 3</strong>.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div
+            ref={viewportBoxRef}
+            onPointerDown={handleViewportPointerDown}
+            onPointerMove={handleViewportPointerMove}
+            onPointerUp={handleViewportPointerUp}
+            style={{
+              aspectRatio: aspectRatio === '9:16' ? '9 / 16' : '16 / 9',
+            }}
+            className={`relative max-h-full max-w-full h-full shadow-2xl border border-ac-line-strong bg-black overflow-hidden ${
+              monitorToolMode === 'pick_track' ? 'cursor-crosshair' : ''
             }`}
           >
             <canvas
@@ -588,98 +483,176 @@ export const VideoMonitor: React.FC = () => {
               ref={canvasRef}
               width={canvasWidth}
               height={canvasHeight}
-              onClick={togglePlay}
-              className="w-full h-full object-contain cursor-pointer"
+              className="w-full h-full block object-contain"
             />
-          </div>
-        ) : (
-          <div className="w-full max-w-lg ac-card p-6 space-y-4">
-            <div className="space-y-1">
-              <h3 className="text-sm font-semibold text-ac-ink">
-                Démarrer sur cette page
-              </h3>
-              <p className="text-xs text-ac-muted">
-                Toutes vos avancées sont sauvegardées automatiquement lorsque vous passez d’une page ou d’un outil à un autre.
-              </p>
-            </div>
 
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="w-full py-8 px-4 bg-ac-bg hover:bg-ac-sunken border border-dashed border-ac-line-strong hover:border-ac-accent rounded-[2px] flex flex-col items-center justify-center gap-2 transition"
-            >
-              <Upload className="w-5 h-5 text-ac-accent-ink" />
-              <span className="text-xs font-medium text-ac-ink">
-                Importer une vidéo (MP4, MOV)
-              </span>
-              <span className="text-[11px] text-ac-faint">
-                Glissez-déposez un fichier ici ou cliquez pour parcourir
-              </span>
-            </button>
+            {/* Bandeau d'instruction en mode Pick Track */}
+            {monitorToolMode === 'pick_track' && (
+              <div className="absolute top-3 left-1/2 -translate-x-1/2 px-3 py-1 bg-[#141619]/90 border border-[#E5A93C] rounded-[2px] text-[11px] text-[#E5A93C] flex items-center gap-1.5 pointer-events-none shadow-lg">
+                <Crosshair className="w-3.5 h-3.5" />
+                <span>Cliquez sur l’élément de la vidéo à verrouiller à 60 fps</span>
+              </div>
+            )}
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setToolLauncherOpen(true)}
-                className="h-9 px-3 ac-btn text-xs font-medium flex items-center justify-center gap-2"
+            {/* Barre de séparation Split A/B interactive */}
+            {monitorViewMode === 'split_ab' && (
+              <div
+                style={{ left: `${splitAbPosition * 100}%` }}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  setDragMode('split_ab');
+                  viewportBoxRef.current?.setPointerCapture(e.pointerId);
+                }}
+                className="absolute top-0 bottom-0 w-0.5 bg-white/90 cursor-ew-resize z-20"
               >
-                <Grid className="w-3.5 h-3.5 text-ac-accent-ink" />
-                <span>Ouvrir un outil Craft</span>
-              </button>
+                <div className="absolute top-2 -left-14 px-1.5 py-0.5 bg-black/75 text-[10px] font-mono text-white/80 rounded-[2px] pointer-events-none">
+                  ORIGINAL
+                </div>
+                <div className="absolute top-2 left-2 px-1.5 py-0.5 bg-[#5E7CE2]/90 text-[10px] font-mono text-white rounded-[2px] pointer-events-none">
+                  VFX
+                </div>
+              </div>
+            )}
 
-              <button
-                type="button"
-                onClick={() => setAdvancesOpen(true)}
-                className="h-9 px-3 ac-btn text-xs font-medium flex items-center justify-center gap-2"
-              >
-                <FolderClock className="w-3.5 h-3.5 text-ac-accent-ink" />
-                <span>Charger une avancée ({advances.length})</span>
-              </button>
-            </div>
-          </div>
-        )}
+            {/* SVG Courbe de trajectoire optique + Gizmo de manipulation du calque actif */}
+            {showGizmos && isSelectedClipActiveNow && selectedClip && selectedState && (
+              <>
+                {/* Courbe de trajectoire optique 60fps */}
+                <svg className="absolute inset-0 w-full h-full pointer-events-none z-10">
+                  {selectedClip.tracking && selectedClip.tracking.points.length > 1 && (
+                    <polyline
+                      fill="none"
+                      stroke="#E5A93C"
+                      strokeWidth="1.5"
+                      strokeDasharray="3 3"
+                      opacity="0.75"
+                      points={selectedClip.tracking.points
+                        .filter((_, idx) => idx % 2 === 0)
+                        .map((p) => {
+                          const px = (p.x + (selectedClip.tracking?.offsetX || 0)) * 100;
+                          const py = (p.y + (selectedClip.tracking?.offsetY || 0)) * 100;
+                          return `${px}%,${py}%`;
+                        })
+                        .join(' ')}
+                    />
+                  )}
+                  {selectedClip.secondaryAnchor && (
+                    <line
+                      x1={`${selectedState.x * 100}%`}
+                      y1={`${selectedState.y * 100}%`}
+                      x2={`${selectedClip.secondaryAnchor.x * 100}%`}
+                      y2={`${selectedClip.secondaryAnchor.y * 100}%`}
+                      stroke="#5E7CE2"
+                      strokeWidth="1"
+                      strokeDasharray="4 3"
+                    />
+                  )}
+                </svg>
 
-        {isDraggingFile && (
-          <div className="absolute inset-4 rounded-[2px] bg-ac-bg/95 border border-dashed border-ac-accent flex flex-col items-center justify-center gap-2 z-30">
-            <Upload className="w-7 h-7 text-ac-accent-ink" />
-            <p className="text-xs font-medium text-ac-ink">
-              Déposez votre vidéo MP4 ou MOV sur cette page
-            </p>
+                {/* Poignée Centrale (Déplacement X/Y) */}
+                <div
+                  style={{
+                    left: `${selectedState.x * 100}%`,
+                    top: `${selectedState.y * 100}%`,
+                  }}
+                  onPointerDown={(e) => {
+                    if (monitorToolMode === 'pick_track') return;
+                    e.stopPropagation();
+                    pushUndoSnapshot();
+                    setDragMode('move');
+                    viewportBoxRef.current?.setPointerCapture(e.pointerId);
+                  }}
+                  title={`${selectedClip.name} · Glisser pour déplacer`}
+                  className="absolute -translate-x-1/2 -translate-y-1/2 z-20 cursor-move group"
+                >
+                  <div
+                    className={`w-7 h-7 rounded-full border flex items-center justify-center shadow-md transition ${
+                      selectedClip.tracking
+                        ? 'border-[#E5A93C] bg-[#E5A93C]/20 text-[#E5A93C]'
+                        : 'border-[#5E7CE2] bg-[#5E7CE2]/20 text-white'
+                    }`}
+                  >
+                    <Move className="w-3.5 h-3.5" />
+                  </div>
+                  <span className="absolute left-8 top-1/2 -translate-y-1/2 px-1.5 py-0.5 bg-[#141619]/90 border border-ac-line rounded-[2px] text-[10px] font-mono text-ac-ink whitespace-nowrap pointer-events-none">
+                    {selectedClip.name}
+                    {selectedClip.depthOrder === 'behind_subject' ? ' · ROTO' : ''}
+                  </span>
+                </div>
+
+                {/* Poignée Échelle & Rotation */}
+                <div
+                  style={{
+                    left: `${Math.min(0.96, Math.max(0.04, selectedState.x + 0.1 * selectedState.scale)) * 100}%`,
+                    top: `${Math.min(0.96, Math.max(0.04, selectedState.y - 0.1 * selectedState.scale)) * 100}%`,
+                  }}
+                  onPointerDown={(e) => {
+                    if (monitorToolMode === 'pick_track') return;
+                    e.stopPropagation();
+                    pushUndoSnapshot();
+                    setDragMode('scale_rotate');
+                    viewportBoxRef.current?.setPointerCapture(e.pointerId);
+                  }}
+                  title="Glisser pour ajuster l'échelle et la rotation"
+                  className="absolute -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 bg-white border-2 border-[#5E7CE2] rounded-[2px] cursor-nwse-resize z-20 shadow"
+                />
+
+                {/* Poignée Secondaire (Direction Flux / Cible Éclair / Étiquette HUD) */}
+                {(selectedClip.engine === 'webgl_lightning' ||
+                  selectedClip.engine === 'webgl_neon_hud' ||
+                  selectedClip.engine === 'webgl_wind_vortex' ||
+                  selectedClip.engine === 'webgl_custom_glsl' ||
+                  selectedClip.engine === 'nano_bana_vfx') && (
+                  <div
+                    style={{
+                      left: `${(selectedClip.secondaryAnchor?.x ?? Math.min(0.88, selectedState.x + 0.18)) * 100}%`,
+                      top: `${(selectedClip.secondaryAnchor?.y ?? Math.max(0.14, selectedState.y - 0.16)) * 100}%`,
+                    }}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      pushUndoSnapshot();
+                      setDragMode('secondary');
+                      viewportBoxRef.current?.setPointerCapture(e.pointerId);
+                    }}
+                    title="Déplacer le point secondaire (cible de l'éclair / position du callout)"
+                    className="absolute -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-[#141619] border-2 border-[#5EEAD4] cursor-move z-20 shadow"
+                  />
+                )}
+              </>
+            )}
           </div>
         )}
       </div>
 
-      {/* Contrôles de lecture */}
+      {/* Transport Bas : Frame-step + Play/Pause */}
       {videoSource && (
-        <div className="h-10 px-4 flex items-center justify-center gap-3 shrink-0 pb-2">
+        <div className="h-9 px-4 bg-ac-topbar border-t border-ac-line flex items-center justify-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => setCurrentTime(0)}
-            title="Revenir au début"
-            className="h-7 w-7 ac-btn flex items-center justify-center"
+            onClick={() => stepFrame(-1)}
+            title="Image précédente (←)"
+            className="w-7 h-7 ac-btn flex items-center justify-center text-ac-muted hover:text-ac-ink"
           >
-            <RotateCcw className="w-3.5 h-3.5 text-ac-muted" />
+            <SkipBack className="w-3.5 h-3.5" />
           </button>
-
           <button
             type="button"
             onClick={togglePlay}
-            aria-label={isPlaying ? 'Pause' : 'Lecture'}
-            className="h-7 px-4 ac-btn-primary flex items-center justify-center gap-1.5 text-xs font-medium"
+            title="Lecture / Pause (Espace)"
+            className="w-9 h-7 ac-btn-primary flex items-center justify-center"
           >
-            {isPlaying ? (
-              <Pause className="w-3.5 h-3.5 fill-white" />
-            ) : (
-              <Play className="w-3.5 h-3.5 fill-white" />
-            )}
+            {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
           </button>
-
-          <span className="font-mono text-xs text-ac-muted w-24 text-center">
-            {currentTime.toFixed(1)}s <span className="text-ac-faint">/</span>{' '}
-            {videoSource.duration.toFixed(0)}s
-          </span>
+          <button
+            type="button"
+            onClick={() => stepFrame(1)}
+            title="Image suivante (→)"
+            className="w-7 h-7 ac-btn flex items-center justify-center text-ac-muted hover:text-ac-ink"
+          >
+            <SkipForward className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
-    </div>
+    </section>
   );
 };

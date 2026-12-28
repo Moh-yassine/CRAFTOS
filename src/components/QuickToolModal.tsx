@@ -218,7 +218,7 @@ export const QuickToolModal: React.FC = () => {
 
         {/* Pied de modale */}
         <div className="px-4 py-2 bg-ac-topbar border-t border-ac-line flex items-center justify-between text-[11px] text-ac-faint">
-          <span>22 outils pré-installés localement · Prêts à l’emploi</span>
+          <span>{sortedApps.length} outils vidéo ArtCraft installés localement</span>
           <button
             type="button"
             onClick={() => {

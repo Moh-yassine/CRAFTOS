@@ -1,31 +1,10 @@
 {
-  "pdfcraft": {
-    "id": "pdfcraft",
-    "name": "PdfCraft",
-    "version": "0.23.2",
-    "kind": "web",
-    "entry": "/craft-apps/pdfcraft/index.html"
-  },
-  "photocraft": {
-    "id": "photocraft",
-    "name": "PhotoCraft",
-    "version": "0.24.6",
-    "kind": "web",
-    "entry": "/craft-apps/photocraft/index.html"
-  },
   "filmcraft": {
     "id": "filmcraft",
     "name": "FilmCraft",
     "version": "0.21.1",
     "kind": "web",
     "entry": "/craft-apps/filmcraft/index.html"
-  },
-  "figcraft": {
-    "id": "figcraft",
-    "name": "FigCraft",
-    "version": "0.21.0",
-    "kind": "web",
-    "entry": "/craft-apps/figcraft/index.html"
   },
   "effectcraft": {
     "id": "effectcraft",
@@ -39,14 +18,7 @@
     "name": "AniCraft",
     "version": "0.3.0",
     "kind": "macos",
-    "appPath": "/Users/moh/CraftOS/.craft-native-apps/AniCraft.app"
-  },
-  "wordcraft": {
-    "id": "wordcraft",
-    "name": "WordCraft",
-    "version": "0.22.0",
-    "kind": "web",
-    "entry": "/craft-apps/wordcraft/index.html"
+    "appPath": "/Users/thomaslefort/Documents/Craftos/CRAFTOS/.craft-native-apps/AniCraft.app"
   },
   "soundcraft": {
     "id": "soundcraft",
@@ -54,103 +26,5 @@
     "version": "0.21.0",
     "kind": "web",
     "entry": "/craft-apps/soundcraft/index.html"
-  },
-  "deckcraft": {
-    "id": "deckcraft",
-    "name": "DeckCraft",
-    "version": "0.21.0",
-    "kind": "web",
-    "entry": "/craft-apps/deckcraft/index.html"
-  },
-  "gridcraft": {
-    "id": "gridcraft",
-    "name": "GridCraft",
-    "version": "0.20.0",
-    "kind": "web",
-    "entry": "/craft-apps/gridcraft/index.html"
-  },
-  "texturecraft": {
-    "id": "texturecraft",
-    "name": "TextureCraft",
-    "version": "0.7.4",
-    "kind": "web",
-    "entry": "/craft-apps/texturecraft/index.html"
-  },
-  "cadcraft": {
-    "id": "cadcraft",
-    "name": "CADCraft",
-    "version": "0.22.1",
-    "kind": "web",
-    "entry": "/craft-apps/cadcraft/index.html"
-  },
-  "craft-anything": {
-    "id": "craft-anything",
-    "name": "Craft Anything",
-    "version": "0.7.0",
-    "kind": "web",
-    "entry": "/craft-apps/craft-anything/index.html"
-  },
-  "materialcraft": {
-    "id": "materialcraft",
-    "name": "MaterialCraft",
-    "version": "0.5.0",
-    "kind": "web",
-    "entry": "/craft-apps/materialcraft/index.html"
-  },
-  "vectorcraft": {
-    "id": "vectorcraft",
-    "name": "VectorCraft",
-    "version": "0.27.0",
-    "kind": "web",
-    "entry": "/craft-apps/vectorcraft/index.html"
-  },
-  "designcraft": {
-    "id": "designcraft",
-    "name": "DesignCraft",
-    "version": "0.23.0",
-    "kind": "web",
-    "entry": "/craft-apps/designcraft/index.html"
-  },
-  "loopcraft": {
-    "id": "loopcraft",
-    "name": "LoopCraft",
-    "version": "0.1.1-nightly.20261225.51739432259.1.gb8c44d83bc36",
-    "kind": "macos",
-    "appPath": "/Users/moh/CraftOS/.craft-native-apps/LoopCraft.app"
-  },
-  "mailcraft": {
-    "id": "mailcraft",
-    "name": "MailCraft",
-    "version": "0.19.0",
-    "kind": "web",
-    "entry": "/craft-apps/mailcraft/index.html"
-  },
-  "lightcraft": {
-    "id": "lightcraft",
-    "name": "LightCraft",
-    "version": "0.24.0",
-    "kind": "web",
-    "entry": "/craft-apps/lightcraft/index.html"
-  },
-  "solidcraft": {
-    "id": "solidcraft",
-    "name": "SolidCraft",
-    "version": "0.74.0",
-    "kind": "web",
-    "entry": "/craft-apps/solidcraft/index.html"
-  },
-  "boxcraft": {
-    "id": "boxcraft",
-    "name": "BoxCraft",
-    "version": "0.1.0-nightly.20261227.52085732063.1.g3821c193d22e",
-    "kind": "macos",
-    "appPath": "/Users/moh/CraftOS/.craft-native-apps/BoxCraft.app"
-  },
-  "stencilcraft": {
-    "id": "stencilcraft",
-    "name": "StencilCraft",
-    "version": "0.1.1",
-    "kind": "macos",
-    "appPath": "/Users/moh/CraftOS/.craft-native-apps/StencilCraft.app"
   }
 }

@@ -2,6 +2,13 @@ node_modules
 dist
 .DS_Store
 tsconfig.tsbuildinfo
+.env
+.env.local
+.env.*.local
+.venv
+.craft-cache
+__pycache__/
+*.py[cod]
 .craft-native-apps
 public/craft-apps/*
 !public/craft-apps/manifest.json

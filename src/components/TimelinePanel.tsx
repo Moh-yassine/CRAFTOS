@@ -1,13 +1,25 @@
 import React, { useRef, useState } from 'react';
-import { Magnet, Trash2 } from 'lucide-react';
+import { Crosshair, Magnet, Trash2, UserCheck } from 'lucide-react';
 import { useEditorStore } from '../store/useEditorStore';
+import { TimelineVfxClip } from '../types/editor';
+
+interface ClipDragState {
+  clipId: string;
+  mode: 'move' | 'trim_left' | 'trim_right';
+  startX: number;
+  origStart: number;
+  origDuration: number;
+}
 
 export const TimelinePanel: React.FC = () => {
   const tracksContainerRef = useRef<HTMLDivElement>(null);
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [isDragOverVfx, setIsDragOverVfx] = useState(false);
+  const [clipDrag, setClipDrag] = useState<ClipDragState | null>(null);
 
   const videoSource = useEditorStore((s) => s.videoSource);
+  const sceneAnalysis = useEditorStore((s) => s.sceneAnalysis);
+  const subjectMatte = useEditorStore((s) => s.subjectMatte);
   const audioTrack = useEditorStore((s) => s.audioTrack);
   const vfxClips = useEditorStore((s) => s.vfxClips);
   const selectedClipId = useEditorStore((s) => s.selectedClipId);
@@ -17,48 +29,156 @@ export const TimelinePanel: React.FC = () => {
   const setIsPlaying = useEditorStore((s) => s.setIsPlaying);
   const setSelectedClipId = useEditorStore((s) => s.setSelectedClipId);
   const addArtcraftAssetAtTime = useEditorStore((s) => s.addArtcraftAssetAtTime);
+  const updateLayerTiming = useEditorStore((s) => s.updateLayerTiming);
   const updateVfxClipIntensity = useEditorStore((s) => s.updateVfxClipIntensity);
   const removeVfxClip = useEditorStore((s) => s.removeVfxClip);
   const snapClipsToBeats = useEditorStore((s) => s.snapClipsToBeats);
+  const pushUndoSnapshot = useEditorStore((s) => s.pushUndoSnapshot);
+  const generateRotoMatteForCurrentShot = useEditorStore((s) => s.generateRotoMatteForCurrentShot);
 
-  const duration = Math.max(1, videoSource?.duration ?? 1);
+  const duration = Math.max(0.5, videoSource?.duration ?? 1);
   const selectedClip = vfxClips.find((c) => c.id === selectedClipId);
+
+  const frontClips = vfxClips.filter((c) => c.depthOrder !== 'behind_subject');
+  const behindClips = vfxClips.filter((c) => c.depthOrder === 'behind_subject');
 
   const computeTimeFromClientX = (clientX: number): number => {
     const rect = tracksContainerRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) return 0;
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    return Number((ratio * duration).toFixed(2));
+    return Number((ratio * duration).toFixed(3));
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!videoSource) return;
+  const handleTrackPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!videoSource || clipDrag) return;
     setIsScrubbing(true);
     setIsPlaying(false);
     setCurrentTime(computeTimeFromClientX(e.clientX));
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isScrubbing || !videoSource) return;
-    setCurrentTime(computeTimeFromClientX(e.clientX));
-  };
-
-  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isScrubbing) return;
-    setIsScrubbing(false);
-    e.currentTarget.releasePointerCapture(e.pointerId);
-  };
-
-  const handleVfxDrop = (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setIsDragOverVfx(false);
+  const handleTrackPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!videoSource) return;
-    const assetId = e.dataTransfer.getData('application/x-artcraft-id');
-    if (assetId) {
-      const dropTime = computeTimeFromClientX(e.clientX);
-      addArtcraftAssetAtTime(assetId, dropTime);
+
+    if (clipDrag) {
+      const rect = tracksContainerRef.current?.getBoundingClientRect();
+      if (!rect || rect.width <= 0) return;
+      const deltaSec = ((e.clientX - clipDrag.startX) / rect.width) * duration;
+
+      if (clipDrag.mode === 'move') {
+        const nextStart = Math.max(
+          0,
+          Math.min(duration - clipDrag.origDuration, clipDrag.origStart + deltaSec)
+        );
+        updateLayerTiming(clipDrag.clipId, nextStart, clipDrag.origDuration);
+      } else if (clipDrag.mode === 'trim_left') {
+        const maxShift = clipDrag.origDuration - 0.25;
+        const shift = Math.max(-clipDrag.origStart, Math.min(maxShift, deltaSec));
+        updateLayerTiming(
+          clipDrag.clipId,
+          clipDrag.origStart + shift,
+          clipDrag.origDuration - shift
+        );
+      } else if (clipDrag.mode === 'trim_right') {
+        const nextDur = Math.max(
+          0.25,
+          Math.min(duration - clipDrag.origStart, clipDrag.origDuration + deltaSec)
+        );
+        updateLayerTiming(clipDrag.clipId, clipDrag.origStart, nextDur);
+      }
+      return;
     }
+
+    if (isScrubbing) {
+      setCurrentTime(computeTimeFromClientX(e.clientX));
+    }
+  };
+
+  const handleTrackPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (clipDrag) {
+      setClipDrag(null);
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore
+      }
+    }
+    if (isScrubbing) {
+      setIsScrubbing(false);
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore
+      }
+    }
+  };
+
+  const startClipDrag = (
+    e: React.PointerEvent,
+    clip: TimelineVfxClip,
+    mode: ClipDragState['mode']
+  ) => {
+    e.stopPropagation();
+    setSelectedClipId(clip.id);
+    pushUndoSnapshot();
+    setClipDrag({
+      clipId: clip.id,
+      mode,
+      startX: e.clientX,
+      origStart: clip.startTime,
+      origDuration: clip.duration,
+    });
+    tracksContainerRef.current?.setPointerCapture(e.pointerId);
+  };
+
+  const renderClipBar = (clip: TimelineVfxClip) => {
+    const left = (clip.startTime / duration) * 100;
+    const width = Math.max(1.8, (clip.duration / duration) * 100);
+    const isSelected = clip.id === selectedClipId;
+
+    return (
+      <div
+        key={clip.id}
+        onPointerDown={(e) => startClipDrag(e, clip, 'move')}
+        style={{
+          left: `${left}%`,
+          width: `${Math.min(100 - left, width)}%`,
+          borderLeftColor: clip.color,
+        }}
+        title={`${clip.name} (${clip.startTime.toFixed(2)}s – ${(clip.startTime + clip.duration).toFixed(2)}s)`}
+        className={`group absolute top-1 bottom-1 rounded-[2px] border border-l-[3px] px-2 flex items-center justify-between gap-1 text-[10px] cursor-grab active:cursor-grabbing overflow-hidden transition ${
+          clip.visible === false ? 'opacity-40 ' : ''
+        }${
+          isSelected
+            ? 'bg-ac-selected border-[#5E7CE2] text-ac-ink z-10 shadow'
+            : 'bg-ac-action/90 border-ac-line-action text-ac-muted hover:text-ac-ink'
+        }`}
+      >
+        {/* Poignée trim gauche */}
+        <div
+          onPointerDown={(e) => startClipDrag(e, clip, 'trim_left')}
+          className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-white/30"
+        />
+
+        <span className="truncate font-medium flex items-center gap-1">
+          {clip.tracking && <Crosshair className="w-2.5 h-2.5 text-[#E5A93C] shrink-0" />}
+          <span className="truncate">{clip.name}</span>
+        </span>
+
+        {/* Diamants de keyframes internes */}
+        {clip.keyframes && clip.keyframes.length > 0 && (
+          <div className="flex items-center gap-0.5 text-[#E5A93C] text-[8px] shrink-0">
+            ◆{clip.keyframes.length}
+          </div>
+        )}
+
+        {/* Poignée trim droite */}
+        <div
+          onPointerDown={(e) => startClipDrag(e, clip, 'trim_right')}
+          className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-white/30"
+        />
+      </div>
+    );
   };
 
   const playheadPercent = videoSource
@@ -66,38 +186,56 @@ export const TimelinePanel: React.FC = () => {
     : 0;
 
   return (
-    <section className="h-44 bg-ac-surface border-t border-ac-line flex flex-col shrink-0 select-none">
-      <div className="h-8 px-4 bg-ac-topbar border-b border-ac-line flex items-center justify-between text-[11px]">
-        <div className="flex items-center gap-4">
-          <span className="font-semibold text-ac-ink">Timeline</span>
+    <section className="h-52 bg-ac-surface border-t border-ac-line flex flex-col shrink-0 select-none">
+      {/* Barre supérieure Timeline */}
+      <div className="h-8 px-3.5 bg-ac-topbar border-b border-ac-line flex items-center justify-between text-[11px]">
+        <div className="flex items-center gap-3">
+          <span className="font-semibold text-ac-ink">Timeline Multipiste</span>
           {audioTrack && (
             <span className="text-ac-faint font-mono">{audioTrack.bpm} BPM</span>
+          )}
+          {subjectMatte ? (
+            <span className="px-1.5 py-0.2 bg-[#3CC98E]/15 text-[#3CC98E] rounded-[2px] text-[10px] flex items-center gap-1">
+              <UserCheck className="w-3 h-3" />
+              <span>Roto Sujet actif</span>
+            </span>
+          ) : (
+            videoSource && (
+              <button
+                type="button"
+                onClick={() => void generateRotoMatteForCurrentShot()}
+                className="text-[10px] text-ac-muted hover:text-[#3CC98E] flex items-center gap-1 transition"
+              >
+                <UserCheck className="w-3 h-3" />
+                <span>Activer Roto Sujet</span>
+              </button>
+            )
           )}
         </div>
 
         <div className="flex items-center gap-3">
           {selectedClip && (
             <div className="flex items-center gap-2 pr-2 border-r border-ac-line">
-              <span className="text-ac-muted truncate max-w-[130px]">
+              <span className="text-ac-ink font-medium truncate max-w-[140px]">
                 {selectedClip.name}
               </span>
               <input
                 type="range"
-                min={0.2}
+                min={0.1}
                 max={1}
                 step={0.05}
                 value={selectedClip.intensity}
                 onChange={(e) =>
                   updateVfxClipIntensity(selectedClip.id, Number(e.target.value))
                 }
-                title="Intensité de l'effet"
-                className="w-16 accent-[#5468FF]"
+                title="Intensité du calque"
+                className="w-16 accent-[#5E7CE2]"
               />
               <button
                 type="button"
                 onClick={() => removeVfxClip(selectedClip.id)}
-                title="Supprimer cet effet"
-                className="text-ac-faint hover:text-[#F58F99] transition"
+                title="Supprimer ce calque"
+                className="text-ac-faint hover:text-[#E05A47] transition"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -109,33 +247,39 @@ export const TimelinePanel: React.FC = () => {
               type="button"
               onClick={snapClipsToBeats}
               className="flex items-center gap-1 text-ac-muted hover:text-ac-ink transition"
-              title="Aligner les effets sur les temps forts"
+              title="Aligner les calques sur les temps forts"
             >
-              <Magnet className="w-3 h-3 text-ac-accent-ink" />
-              <span>Caler sur le rythme</span>
+              <Magnet className="w-3 h-3 text-[#5E7CE2]" />
+              <span>Caler rythme</span>
             </button>
           )}
         </div>
       </div>
 
+      {/* Corps des pistes */}
       <div className="flex-1 flex min-h-0">
-        <div className="w-20 shrink-0 border-r border-ac-line bg-ac-topbar/50 flex flex-col text-[11px] text-ac-faint">
-          <div className="flex-1 px-3 flex items-center border-b border-ac-line/60">
-            Vidéo
+        {/* En-têtes des pistes */}
+        <div className="w-28 shrink-0 border-r border-ac-line bg-ac-topbar/60 flex flex-col text-[10px] text-ac-muted">
+          <div className="h-6 px-2.5 flex items-center border-b border-ac-line/60 text-ac-faint">
+            Plans détectés
           </div>
-          <div className="flex-1 px-3 flex items-center border-b border-ac-line/60">
-            Effets
+          <div className="flex-1 px-2.5 flex items-center border-b border-ac-line/60">
+            Avant-plan VFX
           </div>
-          <div className="flex-1 px-3 flex items-center">
-            Audio
+          <div className="flex-1 px-2.5 flex items-center border-b border-ac-line/60 text-[#3CC98E]/90">
+            Derrière sujet
+          </div>
+          <div className="h-9 px-2.5 flex items-center text-ac-faint">
+            Rush & Audio
           </div>
         </div>
 
+        {/* Zone temporelle interactive */}
         <div
           ref={tracksContainerRef}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
+          onPointerDown={handleTrackPointerDown}
+          onPointerMove={handleTrackPointerMove}
+          onPointerUp={handleTrackPointerUp}
           onDragOver={(e) => {
             if (e.dataTransfer.types.includes('application/x-artcraft-id')) {
               e.preventDefault();
@@ -143,109 +287,88 @@ export const TimelinePanel: React.FC = () => {
             }
           }}
           onDragLeave={() => setIsDragOverVfx(false)}
-          onDrop={handleVfxDrop}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragOverVfx(false);
+            if (!videoSource) return;
+            const assetId = e.dataTransfer.getData('application/x-artcraft-id');
+            if (assetId) {
+              addArtcraftAssetAtTime(assetId, computeTimeFromClientX(e.clientX));
+            }
+          }}
           className={`flex-1 relative flex flex-col bg-ac-bg overflow-hidden ${
             videoSource ? 'cursor-ew-resize' : ''
           }`}
         >
-          {/* 1. Piste Vidéo */}
-          <div className="flex-1 border-b border-ac-line/60 p-1.5 flex items-center">
-            {videoSource && (
-              <div className="w-full h-full rounded-[2px] bg-ac-action border border-ac-line-action px-2.5 flex items-center justify-between">
-                <span className="text-[11px] text-ac-ink truncate">
-                  {videoSource.name}
-                </span>
-                <span className="text-[10px] text-ac-faint font-mono">
-                  {videoSource.duration.toFixed(1)}s
-                </span>
-              </div>
-            )}
+          {/* 1. Bandeau Plans / Cuts détectés */}
+          <div className="h-6 border-b border-ac-line/60 relative flex items-center">
+            {videoSource &&
+              (sceneAnalysis?.shots || [{ id: 's1', index: 1, startTime: 0, endTime: duration }]).map(
+                (shot) => {
+                  const left = (shot.startTime / duration) * 100;
+                  const width = ((shot.endTime - shot.startTime) / duration) * 100;
+                  return (
+                    <div
+                      key={shot.id}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCurrentTime(shot.startTime);
+                      }}
+                      style={{ left: `${left}%`, width: `${width}%` }}
+                      className="absolute top-0 bottom-0 border-r border-ac-line px-1.5 flex items-center text-[9px] font-mono text-ac-faint hover:bg-ac-hover/50 hover:text-ac-ink cursor-pointer truncate"
+                    >
+                      P{shot.index}
+                    </div>
+                  );
+                }
+              )}
           </div>
 
-          {/* 2. Piste Effets */}
+          {/* 2. Piste Avant-Plan VFX */}
           <div
             className={`flex-1 border-b border-ac-line/60 relative transition ${
-              isDragOverVfx ? 'bg-ac-accent/15' : ''
+              isDragOverVfx ? 'bg-[#5E7CE2]/15' : ''
             }`}
           >
-            {videoSource &&
-              vfxClips.map((clip) => {
-                const left = (clip.startTime / duration) * 100;
-                const width = Math.max(2.5, (clip.duration / duration) * 100);
-                const isSelected = clip.id === selectedClipId;
-                const isGlobal = clip.duration >= duration * 0.85;
-
-                return (
-                  <div
-                    key={clip.id}
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      setSelectedClipId(clip.id);
-                      setCurrentTime(clip.startTime + 0.05);
-                    }}
-                    style={{
-                      left: `${left}%`,
-                      width: `${Math.min(100 - left, width)}%`,
-                    }}
-                    className={`absolute rounded-[2px] border px-2 flex items-center cursor-pointer transition overflow-hidden ${
-                      isGlobal
-                        ? 'bottom-1 h-2 bg-ac-control border-ac-line-strong opacity-75'
-                        : isSelected
-                          ? 'top-1.5 bottom-1.5 bg-ac-accent/30 border-ac-accent-ink z-20'
-                          : 'top-1.5 bottom-1.5 bg-ac-selected border-ac-line-hover z-10 hover:border-ac-accent-ink'
-                    }`}
-                    title={clip.name}
-                  >
-                    {!isGlobal && (
-                      <span className="text-[10px] font-medium text-ac-ink truncate">
-                        {clip.name}
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
+            {videoSource && frontClips.map(renderClipBar)}
           </div>
 
-          {/* 3. Piste Audio & Marqueurs de rythme */}
-          <div className="flex-1 relative px-1 flex items-center overflow-hidden">
-            {audioTrack && (
-              <>
-                <div className="w-full h-full flex items-center justify-between gap-[3px] py-2 opacity-70 pointer-events-none">
-                  {audioTrack.waveform.map((amp, idx) => {
-                    const barPos = (idx / audioTrack.waveform.length) * 100;
-                    const isPlayed = barPos <= playheadPercent;
-                    return (
-                      <div
-                        key={idx}
-                        style={{ height: `${Math.max(18, amp * 82)}%` }}
-                        className={`flex-1 rounded-[1px] ${
-                          isPlayed ? 'bg-ac-accent-ink' : 'bg-ac-line-strong'
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
+          {/* 3. Piste Derrière le Sujet (Rotoscopie) */}
+          <div className="flex-1 border-b border-ac-line/60 relative bg-[#3CC98E]/[0.03]">
+            {videoSource && behindClips.map(renderClipBar)}
+          </div>
 
-                {audioTrack.beats
-                  .filter((b) => b.strength === 'drop')
-                  .map((beat) => (
-                    <div
-                      key={beat.id}
-                      style={{ left: `${(beat.time / duration) * 100}%` }}
-                      className="absolute top-1 w-1.5 h-1.5 -ml-[3px] rounded-[1px] bg-ac-accent pointer-events-none"
-                    />
-                  ))}
-              </>
-            )}
+          {/* 4. Piste Rush & Forme d'onde Audio */}
+          <div className="h-9 relative px-1 flex items-end pb-1 gap-[2px]">
+            {videoSource &&
+              (audioTrack?.waveform || []).map((bar, idx) => (
+                <div
+                  key={idx}
+                  style={{ height: `${Math.max(14, bar * 90)}%` }}
+                  className="flex-1 bg-[#5E7CE2]/25 rounded-t-[1px]"
+                />
+              ))}
+
+            {videoSource &&
+              (audioTrack?.beats || [])
+                .filter((b) => b.strength === 'drop')
+                .map((beat) => (
+                  <div
+                    key={beat.id}
+                    style={{ left: `${(beat.time / duration) * 100}%` }}
+                    title={`Drop · ${beat.time.toFixed(2)}s`}
+                    className="absolute bottom-0 top-1 w-px bg-[#E5A93C]/55 pointer-events-none"
+                  />
+                ))}
           </div>
 
           {/* Tête de lecture */}
           {videoSource && (
             <div
               style={{ left: `${playheadPercent}%` }}
-              className="absolute top-0 bottom-0 w-px bg-ac-accent-ink z-30 pointer-events-none"
+              className="absolute top-0 bottom-0 w-px bg-white z-30 pointer-events-none"
             >
-              <div className="w-2 h-2 -ml-[3.5px] bg-ac-accent" />
+              <div className="w-2.5 h-2.5 -ml-[4.5px] bg-white rotate-45 -mt-1" />
             </div>
           )}
         </div>
