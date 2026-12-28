@@ -1,4 +1,5 @@
 import {
+  AiVideoSegmentClip,
   ColorGradeConfig,
   LayerBlendMode,
   LayerTransform,
@@ -905,10 +906,17 @@ uniform sampler2D u_videoTex;
 uniform sampler2D u_matteTex;
 uniform sampler2D u_behindTex;
 uniform sampler2D u_frontTex;
+uniform sampler2D u_aiVideoTex;
 
 uniform vec2 u_resolution;
 uniform vec2 u_videoScale;
 uniform vec2 u_videoOffset;
+uniform vec2 u_aiVideoScale;
+uniform vec2 u_aiVideoOffset;
+uniform float u_hasAiVideo;
+uniform float u_aiMixAlpha;
+uniform int u_aiBlendStyle; // 0=cut, 1=dissolve, 2=wave_wipe, 3=roto_subject, 4=roto_background
+uniform float u_aiWaveRadius;
 uniform float u_time;
 
 // Grade & Camera Kinetics
@@ -957,6 +965,13 @@ vec3 sampleVideoFitted(vec2 uv) {
   vec2 vUv = mapped * u_videoScale + u_videoOffset;
   vUv = clamp(vUv, vec2(0.001), vec2(0.999));
   return texture(u_videoTex, vUv).rgb;
+}
+
+vec3 sampleAiVideoFitted(vec2 uv) {
+  vec2 mapped = (uv - 0.5) / u_zoom + 0.5 + u_panOffset;
+  vec2 vUv = mapped * u_aiVideoScale + u_aiVideoOffset;
+  vUv = clamp(vUv, vec2(0.001), vec2(0.999));
+  return texture(u_aiVideoTex, vUv).rgb;
 }
 
 float sampleMatteFitted(vec2 uv, float feather) {
@@ -1036,6 +1051,32 @@ void main() {
     basePlate = sampleVideoFitted(refractedUv);
   }
 
+  // Dual-Video AI Blending (V2V / Keyframe Morph / B-Roll Insert)
+  if (u_hasAiVideo > 0.5 && u_aiMixAlpha > 0.001) {
+    vec3 aiPlate = sampleAiVideoFitted(refractedUv);
+    float blendMask = u_aiMixAlpha;
+    vec3 waveShimmer = vec3(0.0);
+
+    if (u_aiBlendStyle == 2) {
+      // Organic radial propagation wave (in/out) with subtle optical golden/white rim
+      vec2 aspectVec = vec2(u_resolution.x / max(1.0, u_resolution.y), 1.0);
+      float dist = length((uv - vec2(0.5)) * aspectVec);
+      float edgeSoft = 0.085;
+      float inside = 1.0 - smoothstep(u_aiWaveRadius - edgeSoft, u_aiWaveRadius + edgeSoft, dist);
+      float rim = exp(-pow((dist - u_aiWaveRadius) / 0.032, 2.0)) * smoothstep(0.02, 0.15, u_aiWaveRadius) * (1.0 - smoothstep(0.82, 0.98, u_aiWaveRadius));
+      blendMask = inside * u_aiMixAlpha;
+      waveShimmer = vec3(1.0, 0.88, 0.62) * rim * 0.45;
+    } else if (u_aiBlendStyle == 3 && u_hasMatte > 0.5) {
+      float m = sampleMatteFitted(uv, u_matteFeather);
+      blendMask = m * u_aiMixAlpha;
+    } else if (u_aiBlendStyle == 4 && u_hasMatte > 0.5) {
+      float m = sampleMatteFitted(uv, u_matteFeather);
+      blendMask = (1.0 - m) * u_aiMixAlpha;
+    }
+
+    basePlate = mix(basePlate, aiPlate, clamp(blendMask, 0.0, 1.0)) + waveShimmer;
+  }
+
   if (u_thermal > 0.01) {
     float lum = dot(basePlate, vec3(0.299, 0.587, 0.114));
     vec3 therm = mix(vec3(0.08, 0.02, 0.35), vec3(1.0, 0.32, 0.05), smoothstep(0.15, 0.72, lum));
@@ -1098,6 +1139,8 @@ void main() {
 export interface CompositorRenderParams {
   videoEl: HTMLVideoElement;
   matteVideoEl?: HTMLVideoElement | null;
+  aiVideoEl?: HTMLVideoElement | null;
+  activeAiVideoClip?: AiVideoSegmentClip | null;
   hasMatte: boolean;
   matteFeather: number;
   lightWrapStrength: number;
@@ -1120,6 +1163,7 @@ export class WebGL2StudioCompositor {
   private matteTex: WebGLTexture | null = null;
   private behindTex: WebGLTexture | null = null;
   private frontTex: WebGLTexture | null = null;
+  private aiVideoTex: WebGLTexture | null = null;
 
   private behindCanvas: HTMLCanvasElement;
   private behindCtx: CanvasRenderingContext2D;
@@ -1200,6 +1244,7 @@ export class WebGL2StudioCompositor {
     this.matteTex = this.createTexture(gl);
     this.behindTex = this.createTexture(gl);
     this.frontTex = this.createTexture(gl);
+    this.aiVideoTex = this.createTexture(gl);
 
     this.gl = gl;
     this.program = prog;
@@ -1326,10 +1371,76 @@ export class WebGL2StudioCompositor {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.frontCanvas);
     gl.uniform1i(gl.getUniformLocation(prog, 'u_frontTex'), 3);
 
+    // Dual-Video AI Texture (TEXTURE4)
+    const aiClip = params.activeAiVideoClip;
+    const aiVid = params.aiVideoEl;
+    const aiReady = Boolean(aiClip && aiClip.visible && aiVid && aiVid.readyState >= 2);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, this.aiVideoTex);
+    if (aiReady && aiVid) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, aiVid);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.dummyBlack);
+    }
+    gl.uniform1i(gl.getUniformLocation(prog, 'u_aiVideoTex'), 4);
+
+    let aiScaleX = 1.0;
+    let aiScaleY = 1.0;
+    let aiOffsetX = 0.0;
+    let aiOffsetY = 0.0;
+    let aiMixAlpha = 0.0;
+    let aiWaveRadius = 1.2;
+    let aiStyleInt = 1;
+
+    if (aiReady && aiClip && aiVid) {
+      const avw = Math.max(1, aiVid.videoWidth);
+      const avh = Math.max(1, aiVid.videoHeight);
+      const aiAspect = avw / avh;
+      if (aiAspect > canvasAspect) {
+        aiScaleX = canvasAspect / aiAspect;
+        aiOffsetX = (1.0 - aiScaleX) * 0.5;
+      } else {
+        aiScaleY = aiAspect / canvasAspect;
+        aiOffsetY = (1.0 - aiScaleY) * 0.5;
+      }
+
+      const localT = t - aiClip.startTime;
+      const remainT = aiClip.startTime + aiClip.duration - t;
+      const inFrac = aiClip.transitionIn > 0.02 ? smoothstep01(localT / aiClip.transitionIn) : 1.0;
+      const outFrac = aiClip.transitionOut > 0.02 ? smoothstep01(remainT / aiClip.transitionOut) : 1.0;
+      const env = Math.min(inFrac, outFrac);
+
+      aiStyleInt =
+        aiClip.blendStyle === 'cut'
+          ? 0
+          : aiClip.blendStyle === 'wave_wipe'
+            ? 2
+            : aiClip.blendStyle === 'roto_subject'
+              ? 3
+              : aiClip.blendStyle === 'roto_background'
+                ? 4
+                : 1;
+
+      if (aiStyleInt === 2) {
+        aiWaveRadius = env * 1.15;
+        aiMixAlpha = aiClip.opacity;
+      } else if (aiStyleInt === 0) {
+        aiMixAlpha = aiClip.opacity;
+      } else {
+        aiMixAlpha = env * aiClip.opacity;
+      }
+    }
+
     // Uniforms
     gl.uniform2f(gl.getUniformLocation(prog, 'u_resolution'), w, h);
     gl.uniform2f(gl.getUniformLocation(prog, 'u_videoScale'), scaleX, scaleY);
     gl.uniform2f(gl.getUniformLocation(prog, 'u_videoOffset'), offsetX, offsetY);
+    gl.uniform2f(gl.getUniformLocation(prog, 'u_aiVideoScale'), aiScaleX, aiScaleY);
+    gl.uniform2f(gl.getUniformLocation(prog, 'u_aiVideoOffset'), aiOffsetX, aiOffsetY);
+    gl.uniform1f(gl.getUniformLocation(prog, 'u_hasAiVideo'), aiReady ? 1.0 : 0.0);
+    gl.uniform1f(gl.getUniformLocation(prog, 'u_aiMixAlpha'), aiMixAlpha);
+    gl.uniform1i(gl.getUniformLocation(prog, 'u_aiBlendStyle'), aiStyleInt);
+    gl.uniform1f(gl.getUniformLocation(prog, 'u_aiWaveRadius'), aiWaveRadius);
     gl.uniform1f(gl.getUniformLocation(prog, 'u_time'), t);
 
     gl.uniform1f(gl.getUniformLocation(prog, 'u_contrast'), colorGrade.contrast);
@@ -1367,6 +1478,7 @@ export class WebGL2StudioCompositor {
     if (this.matteTex) gl.deleteTexture(this.matteTex);
     if (this.behindTex) gl.deleteTexture(this.behindTex);
     if (this.frontTex) gl.deleteTexture(this.frontTex);
+    if (this.aiVideoTex) gl.deleteTexture(this.aiVideoTex);
     if (this.program) gl.deleteProgram(this.program);
   }
 }

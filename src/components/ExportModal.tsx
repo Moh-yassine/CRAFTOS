@@ -71,6 +71,7 @@ export const ExportModal: React.FC = () => {
   const videoSource = useEditorStore((s) => s.videoSource);
   const subjectMatte = useEditorStore((s) => s.subjectMatte);
   const vfxClips = useEditorStore((s) => s.vfxClips);
+  const aiVideoClips = useEditorStore((s) => s.aiVideoClips);
   const colorGrade = useEditorStore((s) => s.colorGrade);
   const speedRampEnabled = useEditorStore((s) => s.speedRampEnabled);
 
@@ -157,6 +158,24 @@ export const ExportModal: React.FC = () => {
         }
       }
 
+      // Preload all visible AI Video Segment <video> elements for deterministic frame export
+      const aiVideoMap = new Map<string, HTMLVideoElement>();
+      for (const ac of aiVideoClips) {
+        if (!ac.visible) continue;
+        const av = document.createElement('video');
+        av.muted = true;
+        av.playsInline = true;
+        av.preload = 'auto';
+        av.crossOrigin = 'anonymous';
+        av.src = ac.localVideoUrl;
+        await new Promise<void>((resolve) => {
+          av.onloadeddata = () => resolve();
+          av.onerror = () => resolve();
+          av.load();
+        });
+        aiVideoMap.set(ac.id, av);
+      }
+
       // 1. Start FFmpeg pipe session on local Mac engine
       const baseName = videoSource.name.replace(/\.[^.]+$/, '');
       const startResp = await fetch('/api/media/export/start', {
@@ -198,10 +217,26 @@ export const ExportModal: React.FC = () => {
         const activeClips = vfxClips.filter(
           (c) => c.visible !== false && t >= c.startTime && t <= c.startTime + c.duration
         );
+        const activeAiClip =
+          aiVideoClips.find(
+            (ac) => ac.visible && t >= ac.startTime && t <= ac.startTime + ac.duration
+          ) || null;
+        const activeAiVid = activeAiClip ? aiVideoMap.get(activeAiClip.id) || null : null;
+        if (activeAiClip && activeAiVid && activeAiVid.readyState >= 2) {
+          const localT = Math.max(0, t - activeAiClip.startTime);
+          const aiDur =
+            Number.isFinite(activeAiVid.duration) && activeAiVid.duration > 0.1
+              ? activeAiVid.duration
+              : activeAiClip.duration;
+          const mappedT = (localT / Math.max(0.1, activeAiClip.duration)) * aiDur;
+          await seekVideoToExactTime(activeAiVid, mappedT);
+        }
 
         compositor.renderFrame({
           videoEl: offVideo,
           matteVideoEl: offMatte,
+          aiVideoEl: activeAiVid,
+          activeAiVideoClip: activeAiClip,
           hasMatte: Boolean(subjectMatte && offMatte),
           matteFeather: subjectMatte?.feather ?? 0.35,
           lightWrapStrength: subjectMatte?.lightWrapStrength ?? 0.55,

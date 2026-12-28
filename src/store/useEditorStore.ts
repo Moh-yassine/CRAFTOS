@@ -11,6 +11,10 @@ import {
 import { detectBeatsFromFile } from '../services/beatDetectorService';
 import { sendDirectorPromptToChatGpt6 } from '../services/chatGptService';
 import { uploadBase64ToKie } from '../services/kieAiClient';
+import {
+  generateAiVideoSegment,
+  generateHeroLookFrame,
+} from '../services/kieVideoService';
 import { generateVfxWithNanoBana3 } from '../services/nanoBanaService';
 import {
   loadMediaBlob,
@@ -27,6 +31,9 @@ import {
 } from '../services/videoIntelligenceService';
 import { evaluateLayerTransformAtTime } from '../services/webglCompositor';
 import {
+  AiVideoBlendStyle,
+  AiVideoMode,
+  AiVideoSegmentClip,
   AspectRatio,
   AudioTrackData,
   ChatMessage,
@@ -148,7 +155,9 @@ interface EditorState {
   subjectMatte: SubjectMatteTrack | null;
   audioTrack: AudioTrackData | null;
   vfxClips: TimelineVfxClip[];
+  aiVideoClips: AiVideoSegmentClip[];
   selectedClipId: string | null;
+  selectedAiVideoId: string | null;
   selectedSegment: { start: number; duration: number };
   pageNotes: string;
 
@@ -181,6 +190,13 @@ interface EditorState {
   isAnalyzingScene: boolean;
   isTrackingLayer: boolean;
   isGeneratingMatte: boolean;
+  isGeneratingAiVideo: boolean;
+  aiVideoStatusLabel: string | null;
+  heroLookPreview: {
+    url: string;
+    prompt: string;
+    time: number;
+  } | null;
   isExportModalOpen: boolean;
   lastToast: string | null;
 
@@ -257,9 +273,24 @@ interface EditorState {
   updateSubjectMatteParams: (patch: Partial<Pick<SubjectMatteTrack, 'feather' | 'lightWrapStrength'>>) => void;
   clearSubjectMatte: () => void;
 
-  // Co-Director IA (gpt-6-3-astra + nano-banana-3)
+  // Co-Director IA (gpt-6-3-astra + nano-banana-3 + Vidéo IA Kie.ai)
   sendChatPrompt: (prompt: string) => Promise<void>;
   generateNanoBanaOverlay: (prompt: string, depthOrder?: LayerDepthOrder) => Promise<void>;
+  setSelectedAiVideoId: (id: string | null) => void;
+  previewAiVideoHeroLook: (prompt: string, timeSec?: number) => Promise<void>;
+  clearHeroLookPreview: () => void;
+  generateAiVideoForSegment: (params: {
+    prompt: string;
+    mode: AiVideoMode;
+    startTime: number;
+    duration: number;
+    blendStyle?: AiVideoBlendStyle;
+    name?: string;
+    useHeroFrameLook?: boolean;
+    heroLookPrompt?: string;
+  }) => Promise<void>;
+  updateAiVideoClip: (id: string, patch: Partial<AiVideoSegmentClip>) => void;
+  removeAiVideoClip: (id: string) => void;
   executeTimelineActions: (actions: TimelineCommandAction[]) => Promise<void>;
 }
 
@@ -281,7 +312,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   subjectMatte: null,
   audioTrack: null,
   vfxClips: [],
+  aiVideoClips: [],
   selectedClipId: null,
+  selectedAiVideoId: null,
   selectedSegment: { start: 0, duration: 2.5 },
   pageNotes: '',
 
@@ -310,6 +343,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   isAnalyzingScene: false,
   isTrackingLayer: false,
   isGeneratingMatte: false,
+  isGeneratingAiVideo: false,
+  aiVideoStatusLabel: null,
+  heroLookPreview: null,
   isExportModalOpen: false,
   lastToast: null,
 
@@ -418,6 +454,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         subjectMatte: activePage.subjectMatte || null,
         audioTrack: activePage.audioTrack,
         vfxClips: (activePage.vfxClips || []).map(ensureClipDefaults),
+        aiVideoClips: activePage.aiVideoClips || [],
         activeVibePackId: activePage.activeVibePackId,
         colorGrade: activePage.colorGrade || NEUTRAL_GRADE,
         speedRampEnabled: activePage.speedRampEnabled || false,
@@ -454,6 +491,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         subjectMatte: s.subjectMatte,
         audioTrack: s.audioTrack,
         vfxClips: s.vfxClips,
+        aiVideoClips: s.aiVideoClips,
         activeVibePackId: s.activeVibePackId,
         colorGrade: s.colorGrade,
         speedRampEnabled: s.speedRampEnabled,
@@ -1525,6 +1563,20 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           break;
         }
 
+        case 'CREATE_AI_VIDEO_SEGMENT': {
+          await get().generateAiVideoForSegment({
+            name: action.name,
+            prompt: action.prompt,
+            mode: action.mode,
+            startTime: action.startTime,
+            duration: action.duration,
+            blendStyle: action.blendStyle,
+            useHeroFrameLook: action.useHeroFrameLook,
+            heroLookPrompt: action.heroLookPrompt,
+          });
+          break;
+        }
+
         case 'CREATE_PRO_LAYER': {
           if (action.engine === 'nano_bana_vfx' && action.nanoPrompt) {
             let refUrls: string[] | undefined;
@@ -1895,6 +1947,120 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       set({ isChatLoading: false });
       void get().persistActivePage();
     }
+  },
+
+  setSelectedAiVideoId: (id) => set({ selectedAiVideoId: id }),
+
+  clearHeroLookPreview: () => set({ heroLookPreview: null }),
+
+  previewAiVideoHeroLook: async (prompt, explicitTime) => {
+    const trimmed = prompt.trim();
+    const vs = get().videoSource;
+    if (!trimmed || !vs?.mediaId || get().isNanoGenerating) {
+      if (!vs?.mediaId) get().showToast('Importez d’abord un rush vidéo');
+      return;
+    }
+
+    const t = explicitTime !== undefined ? explicitTime : get().currentTime;
+    set({ isNanoGenerating: true });
+    get().showToast('Aperçu Look photoréaliste en cours (Nano Banana 3)...');
+
+    try {
+      const frame = await extractServerFrame(vs.mediaId, t, true);
+      if (!frame.kieUrl) throw new Error('Impossible d’uploader la frame vers Kie.ai');
+
+      const res = await generateHeroLookFrame({
+        sourceFrameKieUrl: frame.kieUrl,
+        transformationPrompt: trimmed,
+        aspectRatio: get().aspectRatio,
+        lightingNotes: get().sceneAnalysis?.lightingNotes,
+      });
+
+      set({
+        heroLookPreview: {
+          url: res.heroFrameUrl,
+          prompt: trimmed,
+          time: t,
+        },
+      });
+      get().showToast('Aperçu Look prêt ! Vous pouvez lancer la génération Vidéo IA');
+    } catch (err) {
+      get().showToast(`Erreur Aperçu Look : ${err instanceof Error ? err.message : 'échec'}`);
+    } finally {
+      set({ isNanoGenerating: false });
+    }
+  },
+
+  generateAiVideoForSegment: async (params) => {
+    const vs = get().videoSource;
+    if (!vs?.mediaId) {
+      get().showToast('Importez d’abord une vidéo pour générer un plan Vidéo IA');
+      return;
+    }
+    if (get().isGeneratingAiVideo) return;
+
+    set({
+      isGeneratingAiVideo: true,
+      aiVideoStatusLabel: 'Préparation du segment FFmpeg...',
+    });
+
+    try {
+      const preview = get().heroLookPreview;
+      const precomputedHeroFrameUrl =
+        preview && preview.prompt.trim() === params.prompt.trim() ? preview.url : undefined;
+
+      const clip = await generateAiVideoSegment({
+        mediaId: vs.mediaId,
+        name: params.name,
+        prompt: params.prompt,
+        mode: params.mode,
+        startTime: params.startTime,
+        duration: params.duration,
+        aspectRatio: get().aspectRatio,
+        blendStyle: params.blendStyle,
+        lightingNotes: get().sceneAnalysis?.lightingNotes,
+        precomputedHeroFrameUrl,
+        useHeroFrameLook: params.useHeroFrameLook,
+        heroLookPrompt: params.heroLookPrompt,
+        onStatus: (label) => set({ aiVideoStatusLabel: label }),
+      });
+
+      set((s) => ({
+        aiVideoClips: [...s.aiVideoClips, clip],
+        selectedAiVideoId: clip.id,
+        currentTime: clip.startTime,
+        monitorViewMode: 'composite',
+      }));
+
+      if (
+        (clip.blendStyle === 'roto_subject' || clip.blendStyle === 'roto_background') &&
+        !get().subjectMatte
+      ) {
+        void get().generateRotoMatteForCurrentShot();
+      }
+
+      await get().persistActivePage();
+      get().showToast(`Plan Vidéo IA "${clip.name}" inséré (${clip.modelUsed})`);
+    } catch (err) {
+      get().showToast(`Erreur Vidéo IA : ${err instanceof Error ? err.message : 'échec'}`);
+    } finally {
+      set({ isGeneratingAiVideo: false, aiVideoStatusLabel: null });
+    }
+  },
+
+  updateAiVideoClip: (id, patch) => {
+    set((s) => ({
+      aiVideoClips: s.aiVideoClips.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+    }));
+    void get().persistActivePage();
+  },
+
+  removeAiVideoClip: (id) => {
+    set((s) => ({
+      aiVideoClips: s.aiVideoClips.filter((c) => c.id !== id),
+      selectedAiVideoId: s.selectedAiVideoId === id ? null : s.selectedAiVideoId,
+    }));
+    void get().persistActivePage();
   },
 
   generateNanoBanaOverlay: async (prompt, depthOrder = 'in_front') => {

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  Clapperboard,
   Copy,
   Crosshair,
   Diamond,
@@ -29,18 +30,21 @@ import {
 import { evaluateLayerTransformAtTime } from '../services/webglCompositor';
 import { useEditorStore } from '../store/useEditorStore';
 import {
+  AiVideoBlendStyle,
+  AiVideoMode,
   ArtcraftCategory,
   LayerBlendMode,
   LayerDepthOrder,
 } from '../types/editor';
 
-type NavSection = 'inspector' | 'media' | 'nanobana' | 'artcraft' | 'grade';
+type NavSection = 'aivideo' | 'inspector' | 'media' | 'nanobana' | 'artcraft' | 'grade';
 
 const EDITOR_NAV_ITEMS: Array<{
   id: NavSection;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
+  { id: 'aivideo', label: 'Vidéo IA', icon: Clapperboard },
   { id: 'inspector', label: 'Calque', icon: Sliders },
   { id: 'media', label: 'Scène', icon: Film },
   { id: 'nanobana', label: 'NB3 IA', icon: Wand2 },
@@ -77,6 +81,12 @@ export const LeftSidebarMenu: React.FC = () => {
   const [category, setCategory] = useState<ArtcraftCategory>('all');
   const [nanoPrompt, setNanoPrompt] = useState('');
   const [nanoDepth, setNanoDepth] = useState<LayerDepthOrder>('in_front');
+  const [aiVidPrompt, setAiVidPrompt] = useState(
+    'Transform the pink portable fan into gleaming 24k solid polished gold with realistic studio specular reflections, keeping hands and environment identical'
+  );
+  const [aiVidMode, setAiVidMode] = useState<AiVideoMode>('video_edit_v2v');
+  const [aiVidBlend, setAiVidBlend] = useState<AiVideoBlendStyle>('wave_wipe');
+  const [aiVidDuration, setAiVidDuration] = useState(4);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const workspaceView = useEditorStore((s) => s.workspaceView);
@@ -88,9 +98,14 @@ export const LeftSidebarMenu: React.FC = () => {
   const subjectMatte = useEditorStore((s) => s.subjectMatte);
   const isGeneratingMatte = useEditorStore((s) => s.isGeneratingMatte);
   const vfxClips = useEditorStore((s) => s.vfxClips);
+  const aiVideoClips = useEditorStore((s) => s.aiVideoClips);
   const selectedClipId = useEditorStore((s) => s.selectedClipId);
+  const selectedAiVideoId = useEditorStore((s) => s.selectedAiVideoId);
   const currentTime = useEditorStore((s) => s.currentTime);
   const isNanoGenerating = useEditorStore((s) => s.isNanoGenerating);
+  const isGeneratingAiVideo = useEditorStore((s) => s.isGeneratingAiVideo);
+  const aiVideoStatusLabel = useEditorStore((s) => s.aiVideoStatusLabel);
+  const heroLookPreview = useEditorStore((s) => s.heroLookPreview);
   const isTrackingLayer = useEditorStore((s) => s.isTrackingLayer);
   const monitorToolMode = useEditorStore((s) => s.monitorToolMode);
   const monitorViewMode = useEditorStore((s) => s.monitorViewMode);
@@ -103,6 +118,12 @@ export const LeftSidebarMenu: React.FC = () => {
   const reanalyzeCurrentVideoScene = useEditorStore((s) => s.reanalyzeCurrentVideoScene);
   const setCurrentTime = useEditorStore((s) => s.setCurrentTime);
   const setSelectedClipId = useEditorStore((s) => s.setSelectedClipId);
+  const setSelectedAiVideoId = useEditorStore((s) => s.setSelectedAiVideoId);
+  const previewAiVideoHeroLook = useEditorStore((s) => s.previewAiVideoHeroLook);
+  const clearHeroLookPreview = useEditorStore((s) => s.clearHeroLookPreview);
+  const generateAiVideoForSegment = useEditorStore((s) => s.generateAiVideoForSegment);
+  const updateAiVideoClip = useEditorStore((s) => s.updateAiVideoClip);
+  const removeAiVideoClip = useEditorStore((s) => s.removeAiVideoClip);
   const applyVibePack = useEditorStore((s) => s.applyVibePack);
   const updateColorGrade = useEditorStore((s) => s.updateColorGrade);
   const addArtcraftAssetAtTime = useEditorStore((s) => s.addArtcraftAssetAtTime);
@@ -222,6 +243,7 @@ export const LeftSidebarMenu: React.FC = () => {
         <div className="w-72 bg-ac-surface border-r border-ac-line flex flex-col h-full">
           <div className="h-9 px-3 bg-ac-topbar border-b border-ac-line flex items-center justify-between shrink-0">
             <span className="text-xs font-semibold text-ac-ink">
+              {activeSection === 'aivideo' && 'Moteur Vidéo IA (Kie.ai)'}
               {activeSection === 'inspector' && 'Inspecteur & Rotoscopie'}
               {activeSection === 'media' && 'Intelligence Scène & Plans'}
               {activeSection === 'nanobana' && 'Compositing Nano Banana 3'}
@@ -239,6 +261,229 @@ export const LeftSidebarMenu: React.FC = () => {
           </div>
 
           <div className="flex-1 overflow-y-auto p-3 space-y-3.5 text-xs">
+            {/* 0. MOTEUR VIDÉO IA KIE.AI (V2V / MORPH ALLER-RETOUR / B-ROLL) */}
+            {activeSection === 'aivideo' && (
+              <div className="space-y-3">
+                <p className="text-[11px] text-ac-muted leading-relaxed">
+                  Transforme un vrai segment de ta vidéo (matière d’un objet, or massif, décor studio, morphing aller-retour) via <strong>Wan 2.7 Video Edit</strong>, <strong>Kling 4.0</strong> ou <strong>Veo 3.1</strong>.
+                </p>
+
+                {/* Choix du mode vidéo IA */}
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      ['video_edit_v2v', 'V2V Fidèle'],
+                      ['keyframe_morph', 'Morph A/R'],
+                      ['broll_insert', 'B-Roll Pub'],
+                    ] as Array<[AiVideoMode, string]>
+                  ).map(([m, label]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setAiVidMode(m)}
+                      className={`h-7 rounded-[2px] border text-[10px] font-medium transition ${
+                        aiVidMode === m
+                          ? 'bg-ac-selected border-[#E5A93C] text-[#E5A93C]'
+                          : 'bg-ac-bg border-ac-line text-ac-muted hover:text-ac-ink'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Prompt de transformation */}
+                <textarea
+                  rows={3}
+                  value={aiVidPrompt}
+                  onChange={(e) => setAiVidPrompt(e.target.value)}
+                  placeholder="Décris la transformation photoréaliste (ex: transforme le ventilateur en or massif 24 carats...)"
+                  className="w-full ac-input p-2.5 text-xs resize-none"
+                />
+
+                {/* Plage temporelle & Fusion */}
+                <div className="p-2.5 bg-ac-bg border border-ac-line rounded-[2px] space-y-2">
+                  <div className="flex justify-between text-[11px]">
+                    <span className="text-ac-muted">Segment ciblé</span>
+                    <span className="font-mono text-ac-ink">
+                      {currentTime.toFixed(1)}s →{' '}
+                      {Math.min(videoSource?.duration ?? 10, currentTime + aiVidDuration).toFixed(1)}s ({aiVidDuration}s)
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={2}
+                    max={8}
+                    step={1}
+                    value={aiVidDuration}
+                    onChange={(e) => setAiVidDuration(Number(e.target.value))}
+                    className="w-full accent-[#E5A93C]"
+                  />
+
+                  <div className="pt-1">
+                    <span className="block text-[10px] text-ac-muted mb-1">
+                      Intégration WebGL2 sur le rush original
+                    </span>
+                    <select
+                      value={aiVidBlend}
+                      onChange={(e) => setAiVidBlend(e.target.value as AiVideoBlendStyle)}
+                      className="w-full ac-input h-7 px-2 text-[11px]"
+                    >
+                      <option value="wave_wipe">Onde lumineuse (Aller-Retour fluide)</option>
+                      <option value="dissolve">Fondu cinématique doux</option>
+                      <option value="roto_subject">Isolé au Sujet (Roto · fond 8K intact)</option>
+                      <option value="roto_background">Isolé au Décor (Roto · mains intactes)</option>
+                      <option value="cut">Remplacement complet (Cut)</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Aperçu Hero Look 5 secondes via Nano Banana 3 */}
+                {heroLookPreview && (
+                  <div className="p-2 bg-ac-bg border border-[#E5A93C]/50 rounded-[2px] space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-[#E5A93C] font-medium">
+                        Aperçu Look verrouillé (t={heroLookPreview.time.toFixed(1)}s)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={clearHeroLookPreview}
+                        className="text-ac-faint hover:text-ac-ink"
+                      >
+                        Effacer
+                      </button>
+                    </div>
+                    <img
+                      src={heroLookPreview.url}
+                      alt="Aperçu Look NB3"
+                      className="w-full max-h-44 object-contain bg-black rounded-[2px] border border-ac-line"
+                    />
+                  </div>
+                )}
+
+                {/* Boutons d'action : Aperçu 5s + Lancement Vidéo IA */}
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    disabled={!videoSource || isNanoGenerating || isGeneratingAiVideo || !aiVidPrompt.trim()}
+                    onClick={() => void previewAiVideoHeroLook(aiVidPrompt, currentTime + aiVidDuration * 0.5)}
+                    className="w-full h-7 ac-btn disabled:opacity-40 text-[11px] font-medium flex items-center justify-center gap-1.5"
+                  >
+                    {isNanoGenerating ? (
+                      <>
+                        <Loader2 className="w-3 h-3 animate-spin text-[#E5A93C]" />
+                        <span>Rendu Aperçu 5s...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-3 h-3 text-[#E5A93C]" />
+                        <span>1. Prévisualiser le Look (5s · NB3)</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!videoSource || isGeneratingAiVideo || !aiVidPrompt.trim()}
+                    onClick={() =>
+                      void generateAiVideoForSegment({
+                        prompt: aiVidPrompt,
+                        mode: aiVidMode,
+                        startTime: currentTime,
+                        duration: aiVidDuration,
+                        blendStyle: aiVidBlend,
+                        useHeroFrameLook: true,
+                      })
+                    }
+                    className="w-full h-8 ac-btn-primary disabled:opacity-40 text-xs font-medium flex items-center justify-center gap-1.5"
+                  >
+                    {isGeneratingAiVideo ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span className="truncate">{aiVideoStatusLabel || 'Génération Vidéo IA...'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Clapperboard className="w-3.5 h-3.5" />
+                        <span>2. Générer le Plan Vidéo IA</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {/* Liste des plans Vidéo IA générés */}
+                {aiVideoClips.length > 0 && (
+                  <div className="pt-2 border-t border-ac-line space-y-2">
+                    <span className="text-[11px] font-medium text-ac-muted">
+                      Plans Vidéo IA générés ({aiVideoClips.length})
+                    </span>
+                    {aiVideoClips.map((ac) => (
+                      <div
+                        key={ac.id}
+                        onClick={() => {
+                          setSelectedAiVideoId(ac.id);
+                          setCurrentTime(ac.startTime);
+                        }}
+                        className={`p-2 bg-ac-bg border rounded-[2px] space-y-1.5 cursor-pointer ${
+                          selectedAiVideoId === ac.id ? 'border-[#E5A93C]' : 'border-ac-line'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <div className="min-w-0">
+                            <div className="text-xs text-ac-ink font-medium truncate">
+                              {ac.name}
+                            </div>
+                            <div className="text-[10px] font-mono text-ac-faint">
+                              {ac.modelUsed} · {ac.startTime.toFixed(1)}s–{(ac.startTime + ac.duration).toFixed(1)}s
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                updateAiVideoClip(ac.id, { visible: !ac.visible });
+                              }}
+                              className="p-1 text-ac-muted hover:text-ac-ink"
+                            >
+                              {ac.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                removeAiVideoClip(ac.id);
+                              }}
+                              className="p-1 text-ac-muted hover:text-[#E05A47]"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <select
+                          value={ac.blendStyle}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) =>
+                            updateAiVideoClip(ac.id, {
+                              blendStyle: e.target.value as AiVideoBlendStyle,
+                            })
+                          }
+                          className="w-full ac-input h-6 px-1.5 text-[10px]"
+                        >
+                          <option value="wave_wipe">Onde lumineuse A/R</option>
+                          <option value="dissolve">Fondu cinématique</option>
+                          <option value="roto_subject">Isolé Sujet (Roto)</option>
+                          <option value="roto_background">Isolé Décor (Roto)</option>
+                          <option value="cut">Cut complet</option>
+                        </select>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* 1. INSPECTEUR DE CALQUE & ROTOSCOPIE */}
             {activeSection === 'inspector' && (
               <>

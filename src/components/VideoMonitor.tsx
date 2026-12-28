@@ -32,6 +32,8 @@ export const VideoMonitor: React.FC = () => {
   const viewportBoxRef = useRef<HTMLDivElement>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
   const matteVideoElRef = useRef<HTMLVideoElement | null>(null);
+  const aiVideoElRef = useRef<HTMLVideoElement | null>(null);
+  const loadedAiVideoUrlRef = useRef<string>('');
   const compositorRef = useRef<WebGL2StudioCompositor | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -195,9 +197,44 @@ export const VideoMonitor: React.FC = () => {
           (c) => c.visible !== false && t >= c.startTime && t <= c.startTime + c.duration
         );
 
+        // Synchronize active AI Video Segment clip (<video> element) with timeline playhead
+        const activeAiClip =
+          st.aiVideoClips.find(
+            (ac) => ac.visible && t >= ac.startTime && t <= ac.startTime + ac.duration
+          ) || null;
+        const aiVid = aiVideoElRef.current;
+        if (aiVid && activeAiClip) {
+          if (loadedAiVideoUrlRef.current !== activeAiClip.localVideoUrl) {
+            loadedAiVideoUrlRef.current = activeAiClip.localVideoUrl;
+            aiVid.src = activeAiClip.localVideoUrl;
+            aiVid.load();
+          }
+          const localTime = Math.max(0, t - activeAiClip.startTime);
+          const aiDur = Number.isFinite(aiVid.duration) && aiVid.duration > 0.1 ? aiVid.duration : activeAiClip.duration;
+          const mappedTime = Math.min(aiDur - 0.02, (localTime / Math.max(0.1, activeAiClip.duration)) * aiDur);
+
+          if (st.isPlaying) {
+            if (aiVid.paused && aiVid.readyState >= 2) {
+              aiVid.currentTime = Math.max(0, mappedTime);
+              aiVid.play().catch(() => {});
+            } else if (Math.abs(aiVid.currentTime - mappedTime) > 0.14) {
+              aiVid.currentTime = Math.max(0, mappedTime);
+            }
+          } else {
+            if (!aiVid.paused) aiVid.pause();
+            if (aiVid.readyState >= 2 && Math.abs(aiVid.currentTime - mappedTime) > 0.03) {
+              aiVid.currentTime = Math.max(0, mappedTime);
+            }
+          }
+        } else if (aiVid && !aiVid.paused) {
+          aiVid.pause();
+        }
+
         comp.renderFrame({
           videoEl: video,
           matteVideoEl: matteVid,
+          aiVideoEl: aiVid,
+          activeAiVideoClip: activeAiClip,
           hasMatte: Boolean(st.subjectMatte),
           matteFeather: st.subjectMatte?.feather ?? 0.35,
           lightWrapStrength: st.subjectMatte?.lightWrapStrength ?? 0.55,
@@ -432,6 +469,7 @@ export const VideoMonitor: React.FC = () => {
       >
         <video ref={videoElRef} playsInline preload="auto" className="hidden" onEnded={() => setIsPlaying(false)} />
         <video ref={matteVideoElRef} playsInline muted preload="auto" className="hidden" />
+        <video ref={aiVideoElRef} playsInline muted preload="auto" crossOrigin="anonymous" className="hidden" />
         <input
           ref={fileInputRef}
           type="file"

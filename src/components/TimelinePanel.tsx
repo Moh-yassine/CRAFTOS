@@ -22,12 +22,15 @@ export const TimelinePanel: React.FC = () => {
   const subjectMatte = useEditorStore((s) => s.subjectMatte);
   const audioTrack = useEditorStore((s) => s.audioTrack);
   const vfxClips = useEditorStore((s) => s.vfxClips);
+  const aiVideoClips = useEditorStore((s) => s.aiVideoClips);
   const selectedClipId = useEditorStore((s) => s.selectedClipId);
+  const selectedAiVideoId = useEditorStore((s) => s.selectedAiVideoId);
   const currentTime = useEditorStore((s) => s.currentTime);
 
   const setCurrentTime = useEditorStore((s) => s.setCurrentTime);
   const setIsPlaying = useEditorStore((s) => s.setIsPlaying);
   const setSelectedClipId = useEditorStore((s) => s.setSelectedClipId);
+  const setSelectedAiVideoId = useEditorStore((s) => s.setSelectedAiVideoId);
   const addArtcraftAssetAtTime = useEditorStore((s) => s.addArtcraftAssetAtTime);
   const updateLayerTiming = useEditorStore((s) => s.updateLayerTiming);
   const updateVfxClipIntensity = useEditorStore((s) => s.updateVfxClipIntensity);
@@ -269,6 +272,9 @@ export const TimelinePanel: React.FC = () => {
           <div className="flex-1 px-2.5 flex items-center border-b border-ac-line/60 text-[#3CC98E]/90">
             Derrière sujet
           </div>
+          <div className="h-7 px-2.5 flex items-center border-b border-ac-line/60 text-[#E5A93C]">
+            Plans Vidéo IA
+          </div>
           <div className="h-9 px-2.5 flex items-center text-ac-faint">
             Rush & Audio
           </div>
@@ -336,6 +342,37 @@ export const TimelinePanel: React.FC = () => {
           {/* 3. Piste Derrière le Sujet (Rotoscopie) */}
           <div className="flex-1 border-b border-ac-line/60 relative bg-[#3CC98E]/[0.03]">
             {videoSource && behindClips.map(renderClipBar)}
+          </div>
+
+          {/* 3b. Piste Plans Vidéo IA (V2V / Morph / B-Roll) */}
+          <div className="h-7 border-b border-ac-line/60 relative bg-[#E5A93C]/[0.04]">
+            {videoSource &&
+              aiVideoClips.map((ac) => {
+                const left = (ac.startTime / duration) * 100;
+                const width = Math.max(2.5, (ac.duration / duration) * 100);
+                const isSel = ac.id === selectedAiVideoId;
+                return (
+                  <div
+                    key={ac.id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedAiVideoId(ac.id);
+                      setCurrentTime(ac.startTime);
+                    }}
+                    style={{ left: `${left}%`, width: `${Math.min(100 - left, width)}%` }}
+                    title={`${ac.name} (${ac.modelUsed})`}
+                    className={`absolute top-1 bottom-1 rounded-[2px] border border-l-[3px] border-l-[#E5A93C] px-2 flex items-center justify-between text-[10px] cursor-pointer overflow-hidden ${
+                      !ac.visible ? 'opacity-40 ' : ''
+                    }${
+                      isSel
+                        ? 'bg-[#E5A93C]/20 border-[#E5A93C] text-ac-ink'
+                        : 'bg-ac-action border-ac-line-action text-[#E5A93C]'
+                    }`}
+                  >
+                    <span className="truncate font-medium">AI · {ac.name}</span>
+                  </div>
+                );
+              })}
           </div>
 
           {/* 4. Piste Rush & Forme d'onde Audio */}

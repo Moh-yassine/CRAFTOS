@@ -46,6 +46,34 @@ export type MonitorViewMode = 'composite' | 'split_ab' | 'matte_xray';
 
 export type MonitorToolMode = 'transform' | 'pick_track';
 
+export type AiVideoMode = 'video_edit_v2v' | 'keyframe_morph' | 'broll_insert';
+
+export type AiVideoBlendStyle =
+  | 'wave_wipe'
+  | 'dissolve'
+  | 'roto_subject'
+  | 'roto_background'
+  | 'cut';
+
+export interface AiVideoSegmentClip {
+  id: string;
+  name: string;
+  prompt: string;
+  mode: AiVideoMode;
+  modelUsed: string;
+  startTime: number;
+  duration: number;
+  localVideoUrl: string;
+  remoteVideoUrl?: string;
+  heroFrameUrl?: string;
+  blendStyle: AiVideoBlendStyle;
+  transitionIn: number;
+  transitionOut: number;
+  opacity: number;
+  visible: boolean;
+  kieTaskId?: string;
+}
+
 export interface ColorGradeConfig {
   contrast: number;
   saturation: number;
@@ -283,6 +311,7 @@ export interface ProjectPage {
 
   audioTrack: AudioTrackData | null;
   vfxClips: TimelineVfxClip[];
+  aiVideoClips?: AiVideoSegmentClip[];
   activeVibePackId: string | null;
   colorGrade: ColorGradeConfig;
   speedRampEnabled: boolean;
@@ -370,6 +399,17 @@ export type TimelineCommandAction =
       type: 'ENABLE_SUBJECT_ROTO';
       subjectPrompt?: string;
       subjectBox?: [number, number, number, number];
+    }
+  | {
+      type: 'CREATE_AI_VIDEO_SEGMENT';
+      name: string;
+      prompt: string;
+      startTime: number;
+      duration: number;
+      mode: AiVideoMode;
+      blendStyle?: AiVideoBlendStyle;
+      useHeroFrameLook?: boolean;
+      heroLookPrompt?: string;
     };
 
 export interface ChatGptResponse {

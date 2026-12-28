@@ -1,5 +1,7 @@
 import { ARTCRAFT_LIBRARY, ONE_CLICK_VIBE_PACKS } from '../data/artcraftLibrary';
 import {
+  AiVideoBlendStyle,
+  AiVideoMode,
   ChatGptResponse,
   LayerBlendMode,
   LayerDepthOrder,
@@ -137,8 +139,13 @@ function buildDirectorInstructions(context: DirectorContextSnapshot): string {
     '   { "type": "TRACK_LAYER_TO_POINT", "layerId": "<id>", "label": "Nom cible", "x": 0..1, "y": 0..1, "anchorTime": number }',
     '4. Activer la rotoscopie sujet (pour passer des effets derrière la personne/objet principal avec Light Wrap) :',
     '   { "type": "ENABLE_SUBJECT_ROTO", "subjectPrompt": "English description of main foreground subject (e.g. main person)" }',
-    '5. Supprimer un calque : { "type": "REMOVE_LAYER", "layerId": "<id>" }',
-    '6. Actions rapides : APPLY_VIBE_PACK, ADD_VFX_ON_SECTION, ADD_VFX_ON_DROPS, ADD_VFX_AT_TIME, SET_SPEED_RAMP, SET_ASPECT_RATIO, BOOST_INTENSITY, CLEAR_VFX.',
+    '5. Générer un vrai PLAN VIDÉO IA PHOTORÉALISTE (transformation matière d’un objet ex: or massif, liquide, changement de décor studio, morphing aller-retour, B-roll pub) :',
+    '   { "type": "CREATE_AI_VIDEO_SEGMENT", "name": "Nom court FR", "prompt": "Detailed English commercial video transformation prompt", "startTime": number, "duration": 2..8, "mode": "video_edit_v2v" | "keyframe_morph" | "broll_insert", "blendStyle": "wave_wipe" | "dissolve" | "roto_subject" | "roto_background" | "cut", "useHeroFrameLook": true, "heroLookPrompt": "English description of the target photorealistic edited frame" }',
+    '   - Utilise "video_edit_v2v" (Wan 2.7 Video Edit) pour transformer un objet ou le décor en gardant 100% du mouvement exact des mains/caméra.',
+    '   - Utilise "keyframe_morph" (Kling 4.0 First→Mid→Last) quand l’utilisateur veut une transformation qui vient puis repart sans coupure (ex: normal -> or massif -> normal).',
+    '   - Utilise "broll_insert" (Veo 3.1) pour générer un plan pub macro B-roll à partir du produit.',
+    '6. Supprimer un calque : { "type": "REMOVE_LAYER", "layerId": "<id>" }',
+    '7. Actions rapides : APPLY_VIBE_PACK, ADD_VFX_ON_SECTION, ADD_VFX_ON_DROPS, ADD_VFX_AT_TIME, SET_SPEED_RAMP, SET_ASPECT_RATIO, BOOST_INTENSITY, CLEAR_VFX.',
     '',
     'Règles de qualité Studio :',
     '- Si une image du rendu actuel t’est fournie, observe attentivement la position réelle du sujet, l’échelle de l’effet, son intégration lumineuse et corrige précisément les coordonnées (0..1) et paramètres.',
@@ -356,6 +363,38 @@ function sanitizeActions(rawActions: unknown, context: DirectorContextSnapshot):
               ? a.subjectPrompt.trim()
               : 'main foreground person or subject',
         });
+        break;
+      }
+
+      case 'CREATE_AI_VIDEO_SEGMENT': {
+        const mode: AiVideoMode =
+          a.mode === 'keyframe_morph' || a.mode === 'broll_insert' ? a.mode : 'video_edit_v2v';
+        const blendStyle: AiVideoBlendStyle | undefined =
+          a.blendStyle === 'wave_wipe' ||
+          a.blendStyle === 'dissolve' ||
+          a.blendStyle === 'roto_subject' ||
+          a.blendStyle === 'roto_background' ||
+          a.blendStyle === 'cut'
+            ? a.blendStyle
+            : undefined;
+        const startTime = clampNum(a.startTime, 0, Math.max(0, context.duration - 1.5), context.currentTime);
+        const duration = clampNum(a.duration, 2, Math.min(8, context.duration - startTime), 4);
+        if (typeof a.prompt === 'string' && a.prompt.trim()) {
+          valid.push({
+            type: 'CREATE_AI_VIDEO_SEGMENT',
+            name: typeof a.name === 'string' && a.name.trim() ? a.name.trim() : 'Plan Vidéo IA',
+            prompt: a.prompt.trim(),
+            startTime,
+            duration,
+            mode,
+            blendStyle,
+            useHeroFrameLook: typeof a.useHeroFrameLook === 'boolean' ? a.useHeroFrameLook : true,
+            heroLookPrompt:
+              typeof a.heroLookPrompt === 'string' && a.heroLookPrompt.trim()
+                ? a.heroLookPrompt.trim()
+                : undefined,
+          });
+        }
         break;
       }
 

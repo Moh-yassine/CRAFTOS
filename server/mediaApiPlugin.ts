@@ -149,6 +149,71 @@ async function uploadBase64ToKieStorage(
   return url;
 }
 
+async function uploadLocalFileStreamToKie(
+  kieApiKey: string,
+  localFilePath: string,
+  fileName: string,
+  mimeType = 'video/mp4'
+): Promise<string> {
+  if (!kieApiKey) {
+    throw new Error('KIE_API_KEY manquante pour upload stream Kie.ai');
+  }
+  const bytes = fs.readFileSync(localFilePath);
+  const form = new FormData();
+  form.append('file', new Blob([bytes], { type: mimeType }), fileName);
+  form.append('uploadPath', 'craftos-videos');
+  form.append('fileName', fileName);
+
+  const resp = await fetch('https://kieai.redpandaai.co/api/file-stream-upload', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${kieApiKey}`,
+    },
+    body: form,
+  });
+
+  const raw = await resp.text();
+  if (!resp.ok) {
+    throw new Error(`Kie Stream Upload HTTP ${resp.status}: ${raw.slice(0, 240)}`);
+  }
+
+  const parsed = JSON.parse(raw) as {
+    data?: { downloadUrl?: string; fileUrl?: string; url?: string };
+    downloadUrl?: string;
+    fileUrl?: string;
+    url?: string;
+  };
+  const url =
+    parsed.data?.downloadUrl ||
+    parsed.data?.fileUrl ||
+    parsed.data?.url ||
+    parsed.downloadUrl ||
+    parsed.fileUrl ||
+    parsed.url;
+
+  if (!url) {
+    throw new Error(`Kie Stream Upload sans URL: ${raw.slice(0, 240)}`);
+  }
+  return url;
+}
+
+async function runFfmpegArgs(args: string[]): Promise<void> {
+  const ffmpegBin = findFfmpeg();
+  return new Promise<void>((resolve, reject) => {
+    const proc = spawn(ffmpegBin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    proc.stderr?.on('data', (d: Uint8Array) => {
+      stderr += new TextDecoder().decode(d);
+      if (stderr.length > 2000) stderr = stderr.slice(-2000);
+    });
+    proc.on('error', reject);
+    proc.on('close', (code: number | null) => {
+      if (code === 0) resolve();
+      else reject(new Error(`FFmpeg code ${code}: ${stderr.slice(-300)}`));
+    });
+  });
+}
+
 async function segmentFrameViaKie(
   kieApiKey: string,
   kieImageUrl: string,
@@ -292,6 +357,164 @@ export function mediaAndCvServerPlugin(kieApiKey: string): Plugin {
           );
           logPipeline('KIE', 'ok', `Image hébergée sur Kie.ai prête`);
           sendJson(res, 200, { ok: true, fileUrl });
+          return;
+        }
+
+        // 1b. Kie.ai Binary Video Stream Upload (`file-stream-upload`)
+        if (cleanUrl === '/api/kie-upload/video-segment' && req.method === 'POST') {
+          const body = await readRequestJson<{ fileName: string }>(req);
+          const safeName = path.basename(body.fileName || '');
+          const localPath = path.resolve(mediaDir, safeName);
+          if (!fs.existsSync(localPath)) {
+            sendJson(res, 404, { ok: false, error: `Segment vidéo introuvable: ${safeName}` });
+            return;
+          }
+          const mb = (fs.statSync(localPath).size / (1024 * 1024)).toFixed(1);
+          logPipeline('KIE', 'info', `Upload stream vidéo "${safeName}" (${mb} Mo) vers Kie.ai...`);
+          const fileUrl = await uploadLocalFileStreamToKie(kieApiKey, localPath, safeName, 'video/mp4');
+          logPipeline('KIE', 'ok', `Segment vidéo hébergé sur Kie.ai prêt`);
+          sendJson(res, 200, { ok: true, fileUrl });
+          return;
+        }
+
+        // 1c. Trim exact video segment [startTime..endTime] into 1080p MP4 + extract start/mid/end frames
+        if (cleanUrl === '/api/media/trim-segment' && req.method === 'POST') {
+          const body = await readRequestJson<{
+            mediaId: string;
+            startTime: number;
+            endTime: number;
+            uploadToKie?: boolean;
+          }>(req);
+
+          const videoPath = resolveMediaVideoPath(mediaDir, body.mediaId);
+          if (!videoPath) {
+            sendJson(res, 404, { ok: false, error: 'Rush source introuvable sur le serveur local' });
+            return;
+          }
+
+          const startSec = Math.max(0, Number(body.startTime || 0));
+          const endSec = Math.max(startSec + 0.8, Number(body.endTime || startSec + 4));
+          const durSec = Math.min(10, Number((endSec - startSec).toFixed(3)));
+          const midSec = Number((startSec + durSec * 0.5).toFixed(3));
+
+          const segId = `seg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          const segFileName = `${segId}.mp4`;
+          const segPath = path.resolve(mediaDir, segFileName);
+
+          logPipeline(
+            'INGEST',
+            'info',
+            `Découpe FFmpeg segment [${startSec.toFixed(2)}s → ${(startSec + durSec).toFixed(2)}s] (${durSec.toFixed(1)}s)...`
+          );
+
+          await runFfmpegArgs([
+            '-y',
+            '-ss',
+            String(startSec),
+            '-i',
+            videoPath,
+            '-t',
+            String(durSec),
+            '-vf',
+            "scale='if(gte(iw,ih),min(1280,iw),-2)':'if(gte(iw,ih),-2,min(1280,ih))',scale=trunc(iw/2)*2:trunc(ih/2)*2",
+            '-c:v',
+            'libx264',
+            '-preset',
+            'ultrafast',
+            '-crf',
+            '19',
+            '-pix_fmt',
+            'yuv420p',
+            '-c:a',
+            'aac',
+            '-b:a',
+            '128k',
+            '-movflags',
+            '+faststart',
+            segPath,
+          ]);
+
+          const [firstFrame, midFrame, lastFrame] = await Promise.all([
+            runPythonCv<{ url: string; base64: string; fileName: string }>(rootDir, 'frame', {
+              videoPath,
+              outDir: mediaDir,
+              mediaId: segId,
+              time: startSec,
+              maxDim: 1280,
+            }),
+            runPythonCv<{ url: string; base64: string; fileName: string }>(rootDir, 'frame', {
+              videoPath,
+              outDir: mediaDir,
+              mediaId: segId,
+              time: midSec,
+              maxDim: 1280,
+            }),
+            runPythonCv<{ url: string; base64: string; fileName: string }>(rootDir, 'frame', {
+              videoPath,
+              outDir: mediaDir,
+              mediaId: segId,
+              time: Math.max(startSec, startSec + durSec - 0.04),
+              maxDim: 1280,
+            }),
+          ]);
+
+          let segmentKieUrl: string | undefined;
+          let firstFrameKieUrl: string | undefined;
+          let midFrameKieUrl: string | undefined;
+          let lastFrameKieUrl: string | undefined;
+
+          if (body.uploadToKie !== false && kieApiKey) {
+            const [sUrl, fUrl, mUrl, lUrl] = await Promise.all([
+              uploadLocalFileStreamToKie(kieApiKey, segPath, segFileName, 'video/mp4'),
+              uploadBase64ToKieStorage(kieApiKey, firstFrame.base64, firstFrame.fileName),
+              uploadBase64ToKieStorage(kieApiKey, midFrame.base64, midFrame.fileName),
+              uploadBase64ToKieStorage(kieApiKey, lastFrame.base64, lastFrame.fileName),
+            ]);
+            segmentKieUrl = sUrl;
+            firstFrameKieUrl = fUrl;
+            midFrameKieUrl = mUrl;
+            lastFrameKieUrl = lUrl;
+          }
+
+          logPipeline('INGEST', 'ok', `Segment prêt (${durSec.toFixed(1)}s) + 3 frames clés uploadées`);
+          sendJson(res, 200, {
+            ok: true,
+            segmentFileName: segFileName,
+            segmentUrl: `/api/media/file/${segFileName}`,
+            segmentKieUrl,
+            startTime: startSec,
+            duration: durSec,
+            firstFrame: { url: firstFrame.url, kieUrl: firstFrameKieUrl },
+            midFrame: { url: midFrame.url, kieUrl: midFrameKieUrl },
+            lastFrame: { url: lastFrame.url, kieUrl: lastFrameKieUrl },
+          });
+          return;
+        }
+
+        // 1d. Download & cache a generated Kie.ai MP4 locally for 60fps zero-lag WebGL2 playback & FFmpeg export
+        if (cleanUrl === '/api/media/cache-remote-video' && req.method === 'POST') {
+          const body = await readRequestJson<{ remoteUrl: string; label?: string }>(req);
+          if (!body.remoteUrl) {
+            sendJson(res, 400, { ok: false, error: 'remoteUrl requis' });
+            return;
+          }
+          logPipeline('INGEST', 'info', 'Téléchargement local du plan Vidéo IA généré...');
+          const remoteResp = await fetch(body.remoteUrl);
+          if (!remoteResp.ok) {
+            throw new Error(`Téléchargement vidéo IA HTTP ${remoteResp.status}`);
+          }
+          const arr = new Uint8Array(await remoteResp.arrayBuffer());
+          const fileName = `aivid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.mp4`;
+          const outPath = path.resolve(mediaDir, fileName);
+          fs.writeFileSync(outPath, arr);
+          const mb = (arr.byteLength / (1024 * 1024)).toFixed(2);
+          logPipeline('INGEST', 'ok', `Plan Vidéo IA mis en cache local (${mb} Mo) : ${fileName}`);
+          sendJson(res, 200, {
+            ok: true,
+            fileName,
+            localUrl: `/api/media/file/${fileName}`,
+            sizeBytes: arr.byteLength,
+          });
           return;
         }
 

@@ -53,6 +53,8 @@ export const RightChatPanel: React.FC = () => {
   const isNanoGenerating = useEditorStore((s) => s.isNanoGenerating);
   const isTrackingLayer = useEditorStore((s) => s.isTrackingLayer);
   const isGeneratingMatte = useEditorStore((s) => s.isGeneratingMatte);
+  const isGeneratingAiVideo = useEditorStore((s) => s.isGeneratingAiVideo);
+  const aiVideoStatusLabel = useEditorStore((s) => s.aiVideoStatusLabel);
 
   const sendChatPrompt = useEditorStore((s) => s.sendChatPrompt);
   const setPinnedChatLayerId = useEditorStore((s) => s.setPinnedChatLayerId);
@@ -160,19 +162,25 @@ export const RightChatPanel: React.FC = () => {
           );
         })}
 
-        {(isChatLoading || isNanoGenerating || isTrackingLayer || isGeneratingMatte) && (
+        {(isChatLoading ||
+          isNanoGenerating ||
+          isTrackingLayer ||
+          isGeneratingMatte ||
+          isGeneratingAiVideo) && (
           <div className="p-2.5 bg-ac-bg border border-ac-line rounded-[2px] flex items-center gap-2 text-xs text-ac-ink">
             <Loader2 className="w-3.5 h-3.5 animate-spin text-[#5E7CE2] shrink-0" />
             <span className="truncate">
-              {isGeneratingMatte
-                ? 'Rotoscopie sujet (NB3 Segment + flux optique)...'
-                : isNanoGenerating
-                  ? 'Génération RGBA Nano Banana 3...'
-                  : isTrackingLayer
-                    ? 'Verrouillage optique OpenCV 60 fps...'
-                    : visionFeedbackEnabled
-                      ? 'Analyse visuelle du moniteur par Astra...'
-                      : 'Orchestration VFX par gpt-6-3-astra...'}
+              {isGeneratingAiVideo
+                ? aiVideoStatusLabel || 'Rendu Vidéo IA Kie.ai en cours...'
+                : isGeneratingMatte
+                  ? 'Rotoscopie sujet (NB3 Segment + flux optique)...'
+                  : isNanoGenerating
+                    ? 'Génération image Nano Banana 3...'
+                    : isTrackingLayer
+                      ? 'Verrouillage optique OpenCV 60 fps...'
+                      : visionFeedbackEnabled
+                        ? 'Analyse visuelle du moniteur par Astra...'
+                        : 'Orchestration VFX par gpt-6-3-astra...'}
             </span>
           </div>
         )}
