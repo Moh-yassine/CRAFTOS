@@ -14,12 +14,12 @@
 <section id="lib" class="pan" aria-label="Contenu de la bibliothèque"></section>
 <main id="stage" class="pan"><div id="fit"><canvas id="cv" width="1280" height="720"></canvas><div id="box" hidden><i data-h="s"></i><i data-h="r"></i></div></div></main>
 <aside id="insp" class="pan" aria-label="Réglages"></aside>
-<section id="time" class="pan" aria-label="Montage"><div id="bar">
+<section id="time" class="pan" aria-label="Montage"><div id="grip" title="Glisse pour changer la hauteur, double-clic pour revenir" aria-hidden="true"></div><div id="bar">
  <button id="undo" class="ic" aria-label="Annuler" title="Annuler (Ctrl+Z)"></button><button id="redo" class="ic" aria-label="Rétablir" title="Rétablir (Ctrl+Maj+Z)"></button><span class="sep"></span>
  <button id="split" class="ic" aria-label="Couper" title="Couper à la tête de lecture (S)"></button><button id="dup" class="ic" aria-label="Dupliquer" title="Dupliquer (Ctrl+D)"></button><button id="del" class="ic" aria-label="Supprimer" title="Supprimer (Suppr)"></button>
  <button id="ab" class="ic" aria-pressed="false" aria-label="Voir l’original" title="Maintiens pour voir l’original"></button>
  <span class="gap"></span><output id="clock">0:00.0</output><button id="play" aria-label="Lecture" title="Lecture (Espace)"></button><output id="tot">0:00.0</output><span class="gap"></span>
- <button id="zall" class="txt" title="Voir tout le montage">Tout voir</button><label class="zoom"><span class="sr">Zoom de la timeline</span><input type="range" id="zoom" min="0" max="100" value="50"></label></div>
+ <button id="alll" class="ic" aria-pressed="false" aria-label="Afficher toutes les pistes" title="Afficher toutes les pistes"></button><button id="big" class="ic" aria-pressed="false" aria-label="Grand aperçu" title="Grand aperçu (F)"></button><button id="zall" class="txt" title="Voir tout le montage">Tout voir</button><label class="zoom"><span class="sr">Zoom de la timeline</span><input type="range" id="zoom" min="0" max="100" value="50"></label></div>
  <div id="scroll"><div id="tl"><div id="rwrap"><canvas id="ruler" height="26"></canvas></div><div id="lanes"></div><div id="head"></div><div id="guide" hidden></div></div></div></section>
 <p id="msg" role="status"></p>
 <section id="proj" hidden aria-label="Mes projets"></section>
