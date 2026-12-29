@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv, Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { polyhavenPlugin } from './server/polyhavenPlugin';
 import { mediaAndCvServerPlugin } from './server/mediaApiPlugin';
 import { logPipeline } from './server/pipelineLogger';
 // @ts-expect-error node builtins available in Vite config runtime
@@ -295,6 +296,7 @@ export default defineConfig(({ mode }) => {
       kieApiProxyPlugin(kieApiKey),
       mediaAndCvServerPlugin(kieApiKey),
       craftSuiteServerPlugin(),
+      polyhavenPlugin(),
       react(),
     ],
     // `/` ouvre le studio fusionné, `/classique.html` garde l'interface d'origine.

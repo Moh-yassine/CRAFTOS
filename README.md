@@ -62,6 +62,7 @@ python3 -m venv .venv
 - **Montage** : pistes, images clés, vitesse, découpe automatique des plans, suivi de mouvement, grand aperçu (touche `F`), recherche avec `⌘K`
 - **Effets** : 30 effets temps réel, titres, styles de couleur, sons et détection des beats
 - **Éléments 3D** : explosion, débris, étoile chrome, diamant, déjà rendus sur fond transparent
+- **Poly Haven** : plus de 2 400 modèles 3D, textures et décors à 360° à glisser dans le montage, avec recherche en français. Il faut internet au premier ajout, puis les fichiers restent dans `.craft-cache/polyhaven`
 - **IA** : réalisateur, images et vidéos avec Kie.ai
 - **Export** : MP4 en 720p, 1080p ou 4K, à 30 ou 60 images par seconde, et ProRes si FFmpeg est installé
 
