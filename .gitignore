@@ -12,3 +12,4 @@ __pycache__/
 .craft-native-apps
 public/craft-apps/*
 !public/craft-apps/manifest.json
+rendus

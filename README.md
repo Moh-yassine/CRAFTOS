@@ -57,6 +57,14 @@ python3 -m venv .venv
 .venv/bin/pip install opencv-python-headless numpy
 ```
 
+**Skills Blender pour Claude Code.** Ils se chargent tout seuls quand tu ouvres Claude Code dans ce dossier. Il faut [Claude Code](https://code.claude.com/docs/en/setup) et [Blender](https://www.blender.org/download/) 4.4 ou plus récent.
+
+```bash
+claude
+```
+
+Écris par exemple : « Utilise craftos-blender : un logo CRAFTOS en chrome qui tourne, 3 secondes ». Le rendu arrive dans `rendus/`, puis tu le glisses dans CRAFTOS. Les skills `blender-film`, `blender-forest` et `blender-car-film` viennent de [mromidev/claude-blender-skills](https://github.com/mromidev/claude-blender-skills) (licence MIT).
+
 ## Ce que fait CRAFTOS
 
 - **Montage** : pistes, images clés, vitesse, découpe automatique des plans, suivi de mouvement, grand aperçu (touche `F`), recherche avec `⌘K`
