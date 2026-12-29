@@ -1,6 +1,6 @@
 # CRAFTOS
 
-Logiciel de montage vidéo et photo avec effets temps réel, éléments 3D, IA et liaison directe avec Blender. Il tourne sur ton ordinateur, dans le navigateur.
+Logiciel de montage vidéo et photo avec effets temps réel, éléments 3D et IA. Il tourne sur ton ordinateur, dans le navigateur.
 
 ## Installation
 
@@ -57,13 +57,11 @@ python3 -m venv .venv
 .venv/bin/pip install opencv-python-headless numpy
 ```
 
-**Blender avec Claude.** Installe [Blender](https://www.blender.org/download/) dans le dossier Applications, et [Claude Code](https://code.claude.com/docs/en/setup), connecté à ton compte avec la commande `claude`. Dans CRAFTOS : onglet **Blender**, puis **Ouvrir Blender avec Claude**. Sans Claude Code, la page utilise ta clé Kie.ai.
-
 ## Ce que fait CRAFTOS
 
 - **Montage** : pistes, images clés, vitesse, découpe automatique des plans, suivi de mouvement, grand aperçu (touche `F`), recherche avec `⌘K`
 - **Effets** : 30 effets temps réel, titres, styles de couleur, sons et détection des beats
-- **Blender en direct** : la vue 3D dans CRAFTOS, Claude qui construit la scène, et l'envoi dans le montage sur fond transparent
+- **Éléments 3D** : explosion, débris, étoile chrome, diamant, déjà rendus sur fond transparent
 - **IA** : réalisateur, images et vidéos avec Kie.ai
 - **Export** : MP4 en 720p, 1080p ou 4K, à 30 ou 60 images par seconde, et ProRes si FFmpeg est installé
 
@@ -89,6 +87,6 @@ La branche `main` garde l'ancienne version. Vérifie avec `git branch` que tu es
 ## Où se trouve le code
 
 - `public/studio/` : la nouvelle interface ([détails](public/studio/LISEZMOI.md))
-- `server/` : le serveur local (vidéo, IA, Blender)
+- `server/` : le serveur local (vidéo, IA)
 - `src/` : l'ancienne interface
 - `scripts/` : installation des outils et rendus Blender

@@ -26,8 +26,6 @@ export async function prores({ w, h, fps, dur, alpha, frame, canvas, wav, name, 
   const r = await js('/api/media/export/finish', { sessionId: s.sessionId }); return { url: r.downloadUrl, size: r.sizeBytes, name: r.fileName };
 }
 export const reveal = fileName => js('/api/media/export/reveal', { fileName });
-/* ---------- texte simple, pour la page Blender ---------- */
-export const think = (system, prompt) => reply(system, [{ type: 'input_text', text: prompt }], 'medium');
 async function reply(sys, content, effort) {
   const r = await fetch('/api/kie/codex/v1/responses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: L.chat, instructions: sys, input: [{ role: 'user', content }], reasoning: { effort }, stream: false }) }), raw = await r.text(); if (!r.ok) throw new Error(`Kie.ai a répondu ${r.status}`);
   const text = o => o?.output_text || (o?.output || []).flatMap(i => [i.text, ...(i.content || []).map(c => c.text)]).filter(q => typeof q === 'string').join('') || o?.choices?.[0]?.message?.content || ''; let out = '';
