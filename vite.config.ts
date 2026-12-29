@@ -297,6 +297,8 @@ export default defineConfig(({ mode }) => {
       craftSuiteServerPlugin(),
       react(),
     ],
+    // `/` ouvre le studio fusionné, `/classique.html` garde l'interface d'origine.
+    build: { rollupOptions: { input: { index: 'index.html', classique: 'classique.html' } } },
     server: {
       port: 5173,
       host: true,

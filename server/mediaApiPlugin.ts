@@ -504,7 +504,10 @@ export function mediaAndCvServerPlugin(kieApiKey: string): Plugin {
             throw new Error(`Téléchargement vidéo IA HTTP ${remoteResp.status}`);
           }
           const arr = new Uint8Array(await remoteResp.arrayBuffer());
-          const fileName = `aivid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.mp4`;
+          const remoteType = (remoteResp.headers.get('content-type') || '').split(';')[0];
+          const ext = ({ 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp' } as Record<string, string>)[remoteType]
+            || (/\.(png|jpe?g|webp)(?:\?|$)/i.exec(body.remoteUrl)?.[1] ? `.${/\.(png|jpe?g|webp)(?:\?|$)/i.exec(body.remoteUrl)![1].toLowerCase()}` : '.mp4');
+          const fileName = `aivid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}${ext}`;
           const outPath = path.resolve(mediaDir, fileName);
           fs.writeFileSync(outPath, arr);
           const mb = (arr.byteLength / (1024 * 1024)).toFixed(2);
@@ -540,6 +543,7 @@ export function mediaAndCvServerPlugin(kieApiKey: string): Plugin {
             '.jpg': 'image/jpeg',
             '.jpeg': 'image/jpeg',
             '.png': 'image/png',
+            '.webp': 'image/webp',
           };
           const mime = mimeMap[ext] || 'application/octet-stream';
           const rangeHeader = req.headers?.range ? String(req.headers.range) : '';
@@ -625,7 +629,8 @@ export function mediaAndCvServerPlugin(kieApiKey: string): Plugin {
           );
 
           let contactSheetKieUrl: string | undefined;
-          if (kieApiKey && analyzed.contactSheetBase64) {
+          // `x-local-only` : le studio analyse en local sans rien envoyer à Kie.ai
+          if (kieApiKey && analyzed.contactSheetBase64 && req.headers?.['x-local-only'] !== '1') {
             try {
               logPipeline('KIE', 'info', 'Upload planche contact vers Kie.ai pour gpt-6-3-astra...');
               contactSheetKieUrl = await uploadBase64ToKieStorage(
@@ -815,6 +820,14 @@ export function mediaAndCvServerPlugin(kieApiKey: string): Plugin {
           return;
         }
 
+        // 7a. Mix audio du studio (WAV) à joindre à l'export Master
+        if (cleanUrl === '/api/media/audio' && req.method === 'POST') {
+          const fileName = `mix_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.wav`;
+          fs.writeFileSync(path.resolve(mediaDir, fileName), await readRequestBuffer(req));
+          sendJson(res, 200, { ok: true, fileName });
+          return;
+        }
+
         // 7. Frame-Accurate FFmpeg Master Export Pipeline
         if (cleanUrl === '/api/media/export/start' && req.method === 'POST') {
           const body = await readRequestJson<{
@@ -824,6 +837,7 @@ export function mediaAndCvServerPlugin(kieApiKey: string): Plugin {
             height: number;
             format: 'mp4_master' | 'prores_422' | 'prores_4444_alpha';
             baseName?: string;
+            audioFile?: string;
           }>(req);
 
           const sessionId = `exp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -833,7 +847,9 @@ export function mediaAndCvServerPlugin(kieApiKey: string): Plugin {
           const fileName = `${safeBase}_${sessionId}${ext}`;
           const outputPath = path.resolve(exportDir, fileName);
 
-          const sourceVideoPath = body.mediaId ? resolveMediaVideoPath(mediaDir, body.mediaId) : null;
+          const mixPath = body.audioFile ? path.resolve(mediaDir, path.basename(body.audioFile)) : null;
+          const sourceVideoPath =
+            mixPath && fs.existsSync(mixPath) ? mixPath : body.mediaId ? resolveMediaVideoPath(mediaDir, body.mediaId) : null;
           const ffmpegBin = findFfmpeg();
           const fpsStr = String(Math.max(12, Math.min(120, body.fps || 30)));
 

@@ -2,7 +2,13 @@
 import { HEAD, FX, CLIP_VS, CLIP_FS, ADJ } from './fx.js';
 const QUAD = `#version 300 es
 in vec2 v; out vec2 uv; void main(){uv=v*.5+.5;gl_Position=vec4(v,0,1);}`;
-const NOADJ = new Float32Array(12);
+const NOADJ = new Float32Array(12), MID = { x:.3, y:.62, x2:.72, y2:.3, col:[.45,.8,1] };
+const GLSL = `#version 300 es
+precision highp float; in vec2 v_uv; out vec4 outColor; uniform float u_time,u_intensity,u_scale,u_turbulence; uniform vec2 u_resolution,u_anchor,u_target; uniform vec3 u_color;
+float hash21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float noise2d(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash21(i),hash21(i+vec2(1,0)),f.x),mix(hash21(i+vec2(0,1)),hash21(i+vec2(1,1)),f.x),f.y);}
+float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<4;i++){v+=a*noise2d(p);p*=2.05;a*=.5;}return v;}
+`;
 export class Engine {
   constructor(cv) {
     this.cv = cv; const g = this.g = cv.getContext('webgl2', { preserveDrawingBuffer: true, alpha: false, antialias: false });
@@ -43,12 +49,18 @@ export class Engine {
     let A = NOADJ; if (d.adj) { A = new Float32Array(12); ADJ.forEach(([k], i) => A[i] = d.adj[k] || 0); } g.uniform1fv(u.A, A);
     g.drawArrays(g.TRIANGLE_STRIP, 0, 4); g.disable(g.BLEND);
   }
-  pass(prog, src, dst, p, t, a) {
+  pass(prog, src, dst, p, t, a, o) {
     const g = this.g, u = prog.u; g.useProgram(prog.p); g.bindFramebuffer(g.FRAMEBUFFER, dst);
     g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_2D, this.prev.t); g.uniform1i(u.P, 1); g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, src); g.uniform1i(u.T, 0);
-    g.uniform2f(u.R, this.w, this.h); g.uniform1f(u.p, p); g.uniform1f(u.t, t); g.uniform1f(u.a, a); g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
+    g.uniform2f(u.R, this.w, this.h); g.uniform1f(u.p, p); g.uniform1f(u.t, t); g.uniform1f(u.a, a); if (o) { g.uniform2f(u.C, o.x, 1 - o.y); g.uniform2f(u.D, o.x2, 1 - o.y2); g.uniform3fv(u.K, o.col); } g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
   }
   fxProg(id) { return this.progs[id] ||= this.prog(QUAD, HEAD + FX.find(f => f.id === id).f + 'o=vec4(clamp(c.rgb,0.,1.),1.);}'); }
-  effect(id, p, t, a) { this.pass(this.fxProg(id), this.a.t, this.b.f, p, t, a); [this.a, this.b] = [this.b, this.a]; }
+  // Effet écrit par le réalisateur IA : un shader qui se pose par-dessus l'image.
+  glsl(code, t, o, a) {
+    const g = this.g; let q = this.progs[code]; if (q === undefined) { try { q = this.prog(`#version 300 es
+in vec2 v; out vec2 v_uv; void main(){v_uv=vec2(v.x*.5+.5,.5-v.y*.5);gl_Position=vec4(v,0,1);}`, GLSL + code); } catch (e) { console.info('Shader refusé', e.message); q = null; } this.progs[code] = q; } if (!q) return false;
+    const u = q.u; g.useProgram(q.p); g.bindFramebuffer(g.FRAMEBUFFER, this.a.f); g.enable(g.BLEND); g.blendFuncSeparate(g.SRC_ALPHA, g.ONE_MINUS_SRC_ALPHA, g.ZERO, g.ONE); g.uniform1f(u.u_time, t); g.uniform2f(u.u_resolution, this.w, this.h); g.uniform2f(u.u_anchor, o.x, o.y); g.uniform2f(u.u_target, o.x2, o.y2); g.uniform3fv(u.u_color, o.col); g.uniform1f(u.u_intensity, a); g.uniform1f(u.u_scale, 1); g.uniform1f(u.u_turbulence, .5); g.drawArrays(g.TRIANGLE_STRIP, 0, 4); g.disable(g.BLEND); return true;
+  }
+  effect(id, p, t, a, o = MID) { this.pass(this.fxProg(id), this.a.t, this.b.f, p, t, a, o); [this.a, this.b] = [this.b, this.a]; }
   end() { this.pass(this.copy, this.a.t, this.prev.f, 0, 0, 0); this.pass(this.copy, this.a.t, null, 0, 0, 0); }
 }
