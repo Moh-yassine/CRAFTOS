@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>CRAFTOS</title>
+<meta name="claude:search" content="CRAFTOS is a photo and video editing studio in French that runs in the browser. A person imports photos, clips and music, stacks them on a timeline, retouches them, adds explosive VFX, 3D titles and Blender-rendered elements, then exports an MP4 or an image. Dark floating panels, one bright colour per tool, animated previews. Similar to CapCut, After Effects or Premiere.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Exo+2:ital,wght@1,700;1,800&family=Onest:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css"></head><body data-tab="fx">
+<canvas id="amb" width="24" height="14" aria-hidden="true"></canvas>
+<header id="top"><button id="home" aria-label="Mes projets" title="Mes projets"><img src="assets/logo.webp" alt="CRAFTOS" width="1200" height="155"></button>
+ <input type="text" id="pname" aria-label="Nom du projet" maxlength="40" spellcheck="false">
+ <button id="find"><i data-i="search"></i><span>Chercher un effet, un outil…</span><kbd>⌘K</kbd></button>
+ <label class="sel"><span class="sr">Format du projet</span><select id="format"><option value="1920x1080">16:9</option><option value="1080x1920">9:16</option><option value="1080x1080">1:1</option><option value="1080x1350">4:5</option><option value="media">Original</option></select></label>
+ <button id="snap" class="txt">Image</button><button id="export" class="go">Exporter</button><claude-share></claude-share></header>
+<nav id="rail" class="pan" aria-label="Bibliothèque"><span id="pill"></span></nav>
+<section id="lib" class="pan" aria-label="Contenu de la bibliothèque"></section>
+<main id="stage" class="pan"><div id="fit"><canvas id="cv" width="1280" height="720"></canvas><div id="box" hidden><i data-h="s"></i><i data-h="r"></i></div></div></main>
+<aside id="insp" class="pan" aria-label="Réglages"></aside>
+<section id="time" class="pan" aria-label="Montage"><div id="bar">
+ <button id="undo" class="ic" aria-label="Annuler" title="Annuler (Ctrl+Z)"></button><button id="redo" class="ic" aria-label="Rétablir" title="Rétablir (Ctrl+Maj+Z)"></button><span class="sep"></span>
+ <button id="split" class="ic" aria-label="Couper" title="Couper à la tête de lecture (S)"></button><button id="dup" class="ic" aria-label="Dupliquer" title="Dupliquer (Ctrl+D)"></button><button id="del" class="ic" aria-label="Supprimer" title="Supprimer (Suppr)"></button>
+ <span class="gap"></span><output id="clock">0:00.0</output><button id="play" aria-label="Lecture" title="Lecture (Espace)"></button><output id="tot">0:00.0</output><span class="gap"></span>
+ <button id="zall" class="txt" title="Voir tout le montage">Tout voir</button><label class="zoom"><span class="sr">Zoom de la timeline</span><input type="range" id="zoom" min="0" max="100" value="50"></label></div>
+ <div id="scroll"><div id="tl"><div id="rwrap"><canvas id="ruler" height="26"></canvas></div><div id="lanes"></div><div id="head"></div><div id="guide" hidden></div></div></div></section>
+<p id="msg" role="status"></p>
+<section id="proj" hidden aria-label="Mes projets"></section>
+<section id="craft" hidden aria-label="Outil Craft"></section>
+<dialog id="dlg"></dialog><dialog id="cmd"><input type="text" id="cq" placeholder="Explosion, chrome, exporter…" aria-label="Chercher" autocomplete="off"><div id="cl" role="listbox"></div></dialog>
+<input type="file" id="file" multiple accept="image/*,video/*,audio/*" hidden>
+<div id="intro" aria-hidden="true"><img src="assets/logo.webp" alt=""><b></b></div>
+<script type="module" src="js/app.js"></script></body></html>
