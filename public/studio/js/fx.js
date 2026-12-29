@@ -47,14 +47,14 @@ void main(){vec2 q=v*H;q=mat2(cos(r),sin(r),-sin(r),cos(r))*q+C;gl_Position=vec4
 export const CLIP_FS = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o; uniform sampler2D T,M; uniform vec2 px; uniform float op,mk,seed,tint0; uniform float A[12]; uniform vec4 K; uniform vec3 tintc; uniform float pm;
 float l(vec3 c){return dot(c,vec3(.299,.587,.114));} float h(vec2 v){return fract(sin(dot(v,vec2(12.98,78.23)))*43758.5);}
-void main(){vec4 s=texture(T,uv);vec3 c=s.rgb;float al=s.a;if(pm>.5&&al>0.)c/=al;
+void main(){vec4 s=texture(T,uv);vec3 c=s.rgb;float al=s.a;if(pm>.5&&al>0.)c/=al;if(mk>2.5){float m=texture(M,uv).r;m=clamp((m-.02)/.96,0.,1.);c=min(c/max(m,.02),1.);al*=m;}
  if(A[9]>.01){vec3 g=vec3(0);float w=0.;for(int x=-3;x<=3;x++)for(int y=-3;y<=3;y++){vec3 n=texture(T,uv+vec2(x,y)*px*1.8).rgb;vec3 d=n-c;float k=exp(-dot(d,d)*70.);g+=n*k;w+=k;}c=mix(c,g/w,A[9]);}
  if(A[7]>.01){vec3 b=(texture(T,uv+vec2(px.x,0)).rgb+texture(T,uv-vec2(px.x,0)).rgb+texture(T,uv+vec2(0,px.y)).rgb+texture(T,uv-vec2(0,px.y)).rgb)*.25;c+=(c-b)*A[7]*2.2;}
  if(K.w>.0){vec2 a=vec2(-.169*c.r-.331*c.g+.5*c.b,.5*c.r-.419*c.g-.081*c.b),b=vec2(-.169*K.r-.331*K.g+.5*K.b,.5*K.r-.419*K.g-.081*K.b);al*=smoothstep(K.w*.45,K.w*.45+.09,distance(a,b));if(K.g>K.r&&K.g>K.b)c.g=min(c.g,max(c.r,c.b)*1.05);}
  c*=exp2(A[0]*1.6);float y=l(c);c+=A[3]*.35*(1.-smoothstep(0.,.6,y))*(.25+y);c+=A[2]*.35*smoothstep(.4,1.,y);
  c=(c-.5)*(1.+A[1])+.5;y=l(c);c=mix(vec3(y),c,1.+A[4]);c+=vec3(.16,.03,-.16)*A[5]*(.3+y);c+=vec3(.07,-.09,.07)*A[6];
  c=mix(c,vec3(.09,.08,.1)+c*.82,A[11]);vec2 q=uv-.5;c*=1.-A[8]*smoothstep(.25,.75,length(q))*1.1;c+=(h(uv*913.+seed)-.5)*A[10]*.3;
- if(mk>.5){float m=smoothstep(.35,.7,texture(M,uv).r);al*=mk>1.5?1.-m:m;} c=mix(c,tintc*(l(c)*.8+.35),tint0);
+ if(mk>.5&&mk<2.5){float m=smoothstep(.35,.7,texture(M,uv).r);al*=mk>1.5?1.-m:m;} c=mix(c,tintc*(l(c)*.8+.35),tint0);
  al*=op;o=vec4(clamp(c,0.,1.)*al,al);}`;
 export const ADJ = [['exposition','Exposition'],['contraste','Contraste'],['hautes','Hautes lumières'],['ombres','Ombres'],['saturation','Saturation'],['temp','Température'],['teinte','Teinte'],['nettete','Netteté',0],['vignette','Vignette',0],['lissage','Lissage peau',0],['grain','Grain',0],['mat','Noirs mats',0]];
 export const LOOKS = [
